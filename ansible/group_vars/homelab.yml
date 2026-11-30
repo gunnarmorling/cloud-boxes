@@ -1,0 +1,17 @@
+# Connection + bootstrap vars for every homelab box (the `homelab` group of the gitignored
+# hosts.homelab, see hosts.homelab.example). Committed: port 22 and local key paths hold no
+# secrets; each box's address, admin user and machine name live in hosts.homelab.
+#
+# Note: deliberately NOT setting ansible_user here. An inventory `ansible_user`
+# would override each play's `remote_user`, but the two homelab playbooks need
+# different connection users: homelab-bootstrap.yml connects as the admin user to
+# create `build`, then homelab.yml connects as `build`. Leaving the user to the
+# `remote_user` keyword keeps both working.
+ansible_port: 22
+# Each box's dedicated key (homelab/install.md §5), named after the box.
+ansible_ssh_private_key_file: "~/.ssh/{{ inventory_hostname }}"
+
+# Public half of the box's key, installed into build's authorized_keys by the
+# bootstrap play (its private half is ansible_ssh_private_key_file above).
+homelab_pubkey: "~/.ssh/{{ inventory_hostname }}.pub"
+

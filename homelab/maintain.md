@@ -1,9 +1,9 @@
-# N300 — Maintenance
+# Homelab box — Maintenance
 
-Keeping the provisioned box up to date: packages and kernel, JDKs, async-profiler,
+Keeping a provisioned homelab box up to date: packages and kernel, JDKs, async-profiler,
 firmware, Fedora release upgrades.
 
-Updates change the measurement environment: a new kernel, `perf` or JDK can move
+On a benchmarking box, updates change the measurement environment: a new kernel, `perf` or JDK can move
 benchmark numbers. Update between measurement series, never during one, and
 re-run the baseline side of any A/B afterwards instead of reusing old logs.
 
@@ -34,8 +34,8 @@ systemctl is-system-running; systemctl --failed
 ```
 
 A reboot resets all per-session state: `perf_event_paranoid` returns to 2, any
-clock pin and turbo setting return to the defaults (3.8 GHz ceiling, governor
-`powersave`), and stopped timers restart. That also clears a stale pin left by an
+clock pin and turbo setting return to the box's defaults (the CPU's maximum as
+ceiling, the booted governor; the N300's are in [n300/README.md](../n300/README.md)), and stopped timers restart. That also clears a stale pin left by an
 unrestored session.
 
 If a new kernel fails to boot, the previous ones stay installed; pick one in the
@@ -67,7 +67,7 @@ April, July, October).
 ## async-profiler
 
 Bump `async_profiler_version` in `ansible/roles/base/defaults/main.yml` and re-run
-`ansible-playbook -i hosts.n300 n300.yml` ([provision.md](provision.md)). The new version installs next to
+`ansible-playbook -i hosts.homelab homelab.yml` ([provision.md](provision.md)). The new version installs next to
 the old one under `/opt`; update the `libPath` in profiler invocations.
 
 ## Firmware
@@ -92,7 +92,7 @@ sudo dnf system-upgrade download --releasever=<next>
 sudo dnf offline reboot
 ```
 
-Re-run `ansible-playbook -i hosts.n300 n300.yml` afterwards, and re-calibrate.
+Re-run `ansible-playbook -i hosts.homelab homelab.yml --limit <box>` afterwards, and re-calibrate.
 
 ## Automatic updates (optional)
 

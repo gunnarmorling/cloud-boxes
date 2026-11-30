@@ -9,6 +9,7 @@
 *.auto.tfvars
 vars.local.yml
 n300.local.yml
+hosts.homelab
 # Filled-in EC2 user-data (contains the real SSH port); paste-time copy only
 aws/user-data.local.yaml
 

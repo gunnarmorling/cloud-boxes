@@ -1,0 +1,4 @@
+# The boxes that run Hardwood's nightly regression job (hardwood_nightly role).
+# A box's name in hardwood-benchmark-results: its inventory name unless its line in
+# hosts.homelab sets hardwood_nightly_machine.
+hardwood_nightly_machine: "{{ inventory_hostname }}"

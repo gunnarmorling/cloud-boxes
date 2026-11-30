@@ -1,0 +1,41 @@
+# Copy this file to hosts.homelab (gitignored): the inventory of the homelab boxes, one
+# line per box, installed by hand as in homelab/install.md. Both homelab playbooks read it:
+#
+#   ansible-playbook -i hosts.homelab homelab-bootstrap.yml -K --limit <box>   # once per box
+#   ansible-playbook -i hosts.homelab homelab.yml [--limit <box>]
+#
+# Per box, after its name (also its SSH alias and key, ~/.ssh/<box>):
+#   ansible_host              its LAN IP or hostname
+#   admin_user                the admin user created in the installer; used once, by
+#                             homelab-bootstrap.yml, to create `build`
+#
+# A box's purposes are the groups it is listed in, besides [homelab] (homelab.yml):
+#   [benchmarking]      bench tools and profiling-setup
+#   [hardwood_nightly]  Hardwood's nightly regression job; a child of benchmarking. Per box,
+#                       optional: hardwood_nightly_machine (its name in
+#                       hardwood-benchmark-results if not the box's name),
+#                       hardwood_nightly_args (nightly.sh options, e.g. --no-alert while
+#                       calibrating), hardwood_nightly_enabled=false (pauses the timer)
+#   [docker]            Docker; not for a box in benchmarking
+[homelab]
+n300 ansible_host=192.168.1.50 admin_user=admin
+box2 ansible_host=192.168.1.51 admin_user=admin
+box3 ansible_host=192.168.1.52 admin_user=admin
+
+# Bench boxes that do not run the nightly job go here.
+[benchmarking]
+
+[hardwood_nightly]
+n300 hardwood_nightly_args=--no-alert
+box2 hardwood_nightly_args=--no-alert
+
+[docker]
+box3
+
+# The group structure: keep it as it is.
+[benchmarking:children]
+hardwood_nightly
+
+[homelab:children]
+benchmarking
+docker

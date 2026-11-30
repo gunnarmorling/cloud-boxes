@@ -1,0 +1,37 @@
+---
+# One-time bootstrap for a homelab box — the cloud-init equivalent.
+# On Hetzner, cloud-init creates the uniform `build` user at first boot; the local
+# boxes are installed by hand (homelab/install.md §5) with a personal admin user instead.
+# This play connects as that admin user and creates `build` so the rest of the tooling
+# (all hardcoded to /home/build) runs unchanged via homelab.yml.
+#
+# Run once per box:  ansible-playbook -i hosts.homelab homelab-bootstrap.yml -K --limit <box>
+# The -K prompts for the admin user's sudo password (Fedora's default wheel rule
+# requires one). After this, `build` has NOPASSWD sudo, so homelab.yml needs no -K.
+- hosts: homelab
+  remote_user: "{{ admin_user }}"
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Create the build user
+      become_user: root
+      user:
+        name: build
+        groups: wheel
+        shell: /bin/bash
+        state: present
+
+    - name: Passwordless sudo for build
+      become_user: root
+      copy:
+        dest: /etc/sudoers.d/build
+        content: "build ALL=(ALL) NOPASSWD:ALL\n"
+        mode: "0440"
+        validate: "visudo -cf %s"
+
+    - name: Install build's authorized key (the box's dedicated key)
+      become_user: root
+      ansible.posix.authorized_key:
+        user: build
+        key: "{{ lookup('file', homelab_pubkey) }}"

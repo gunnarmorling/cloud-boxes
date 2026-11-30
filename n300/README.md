@@ -1,19 +1,48 @@
-# N300 bench box
+# N300 benchmarking box
 
 A local, silent, always-on x86 box (MINIX NEO Z300-0dB, Intel N300, 8C/8T
 Gracemont, no SMT, single memory channel, ~7 W fanless) for **JIT codegen
 inspection** and **scalar/AVX2 perfasm**. AVX-512 codegen and bandwidth-bound
 scaling live on the rented AX162 EPYC, not here.
 
-| File | Covers | When |
-| --- | --- | --- |
-| [install.md](install.md) | ISO, BIOS, Fedora install, SSH key — manual, at the console | Once, or to rebuild the box |
-| [provision.md](provision.md) | Ansible (`build` user, tooling, `profiling-setup`), hsdis | After install; after each Fedora release upgrade |
-| [maintain.md](maintain.md) | dnf/kernel/reboot, JDK + hsdis, async-profiler, firmware, release upgrades | Routinely, between measurement series |
-| [benchmark.md](benchmark.md) | `profiling-setup` commands, the calibrated clock pin | Every benchmark session |
+A homelab benchmarking box: [homelab/](../homelab/README.md) covers its install,
+provisioning, maintenance and benchmark sessions, shared with every other box. This
+page holds what is particular to the N300. Its inventory name, SSH alias, key
+(`~/.ssh/n300`) and machine name in hardwood-benchmark-results are `n300`.
 
 [`claude-skill/`](claude-skill/SKILL.md) is a Claude Code skill for working on the
-box (see the repo [README](../README.md#using-the-local-n300-bench-box)).
+box (see the repo [README](../README.md#using-the-homelab-boxes)).
+
+## Install notes
+
+- Firmware: boot menu **F7**, **F11** or **Esc**; setup **Del**. The box ships with
+  Windows, so the USB stick goes above "Windows Boot Manager".
+- WoL and RTC wake are supported, so it can be woken remotely once headless.
+- It carries an embedded Windows OEM license in the MSDM table
+  ([install.md](../homelab/install.md) §4).
+- Hardware check from the installer console: `lscpu` shows the N300, 8 cores, AVX2
+  and no AVX-512; `ip link` the 2.5GbE NIC (RTL8125); `lsblk` the NVMe (477 GiB).
+
+## Clock
+
+Boot defaults: 3.8 GHz ceiling (`cpuinfo_max_freq`), governor `powersave`, 0.80 GHz
+base clock. A turbo-off `apply` that was never restored leaves the box at 0.80 GHz
+and every JMH number about 2× slow.
+
+### Calibrated clock
+
+The N300 is power-limited at a fixed PL1, so its sustainable all-core clock is a
+property of the box and can be pinned directly instead of re-measured:
+
+| | |
+| --- | --- |
+| Settled all-core clock | 1.57 GHz (8 cores, 10 s tail) |
+| Package power | 7.2 W (PL1 7.0 W) |
+| Package temperature | 51 °C, 0 thermal throttles |
+| **Pin** | **1.50 GHz** (`scaling_max_freq=1500000` on every core), governor `performance` |
+| Measured | 2026-09-10, idle box, `calibrate 90` |
+
+Update this table after re-calibrating ([benchmark.md](../homelab/benchmark.md#calibrated-clock)).
 
 ## Division of labor
 

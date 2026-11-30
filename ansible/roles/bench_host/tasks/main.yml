@@ -1,4 +1,4 @@
-# Host-level measurement control for bench boxes: profiling-setup pins the clock,
+# Host-level measurement control for benchmarking boxes: profiling-setup pins the clock,
 # unlocks the PMU and quiets background timers for one session, then restores
 # them. Installed system-wide so every session on the host runs the same copy
 # against the same saved state (/run/profiling-setup.state) and the host's own
