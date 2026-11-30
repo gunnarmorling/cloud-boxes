@@ -1,9 +1,12 @@
-# N300 — Installation
+# Homelab box — Installation
 
-One-time manual install of Fedora Server on the box, from ISO download to key-only
+One-time manual install of Fedora Server on a homelab box, from ISO download to key-only
 SSH. Needs a monitor and keyboard attached for §3–§5; everything after runs
 headless. Host machine for the prep steps: macOS (Linux variants noted where they
-differ). Next: [provisioning](provision.md).
+differ). The examples call the box `<box>`, the name it gets in the inventory
+([provision.md](provision.md)); a box's own firmware keys, settings and hardware
+checks are in its page (the N300's in [n300/README.md](../n300/README.md)). Next:
+[provisioning](provision.md).
 
 ---
 
@@ -73,19 +76,19 @@ sudo dd if=Fedora-Server-dvd-x86_64-44-1.7.iso of=/dev/sdX bs=4M \
 
 ## 3. Boot the stick (BIOS + first boot; monitor + keyboard attached)
 
-No BMC/IPMI on this box, so this one session needs a screen. Two goals: make the
-firmware boot the USB instead of Windows, and set the persistent settings while
+A mini PC has no BMC/IPMI, so this one session needs a screen. Two goals: make the
+firmware boot the USB instead of the preinstalled OS, and set the persistent settings while
 you're in there.
 
 ### Get into the firmware
 
 Power on and **tap the key repeatedly the instant the logo appears**, before
-Windows' bootloader grabs control:
+the preinstalled OS's bootloader grabs control:
 
 - One-time boot menu: usually **F7**, **F11**, or **Esc** (sometimes F12).
-- BIOS setup: **Del** — more reliable; start here if the boot-menu key is a guess.
+- BIOS setup: usually **Del** — more reliable; start here if the boot-menu key is a guess.
 
-The window is short; miss it and you fall through into Windows.
+The window is short; miss it and you fall through into the preinstalled OS.
 
 ### Settings to set in setup
 
@@ -101,8 +104,6 @@ The window is short; miss it and you fall through into Windows.
 - **Restore on AC Power Loss → Power On** — set it now while you're here, so the
   basement box self-recovers after an outage.
 - (Optional) **UEFI PXE / network boot** if you ever want unattended re-imaging.
-
-WoL and RTC wake are supported, so you can wake it remotely once headless.
 
 ### First boot from the stick
 
@@ -123,7 +124,7 @@ with **Ctrl+Alt+F6** (try F1 if F6 doesn't land).
 
 ### Back up the embedded Windows license
 
-The OEM key is in the firmware MSDM table, not on the SSD — wiping the disk does
+Only for a box that shipped with Windows. The OEM key is in the firmware MSDM table, not on the SSD — wiping the disk does
 not lose it, but grab it anyway. Presence of the file also confirms a genuine
 embedded OEM license.
 
@@ -140,9 +141,9 @@ auto-activates from this table; key entry not required.)
 ### Hardware sanity
 
 ```bash
-lscpu                  # confirm N300, 8 cores, AVX2 (no AVX-512 — expected)
-ip link                # confirm the 2.5GbE NIC (RTL8125) is seen
-lsblk                  # confirm the NVMe target
+lscpu                  # the CPU, core count and ISA extensions the box's spec lists
+ip link                # the wired NIC is seen
+lsblk                  # the NVMe target
 ```
 
 Then **Ctrl+Alt+F6** back to Anaconda.
@@ -156,7 +157,7 @@ Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
 - **Installation Destination** → select the NVMe, reclaim/delete the Windows
   partitions and keep automatic partitioning. Fedora Server lays out LVM with
   an XFS root volume capped well below the disk size (115 GiB of 477 GiB on
-  this box); the rest stays unallocated in the `fedora` volume group until you
+  the N300); the rest stays unallocated in the `fedora` volume group until you
   grow root after the first boot (below).
 - **Network & Hostname** → toggle the wired NIC **On**, enable "Connect
   automatically," set a hostname. Doing this here means the box is on the network
@@ -187,24 +188,24 @@ means reinstalling.
 
 ### Create a dedicated key (on the Mac)
 
-A key just for this box keeps it isolated from your other hosts and easy to
+A key per box keeps it isolated from your other hosts and easy to
 revoke.
 
 ```bash
 # ed25519, dedicated file, passphrase-protected and stored in the macOS keychain
-ssh-keygen -t ed25519 -f ~/.ssh/n300 -C "n300"
-ssh-add --apple-use-keychain ~/.ssh/n300
+ssh-keygen -t ed25519 -f ~/.ssh/<box> -C "<box>"
+ssh-add --apple-use-keychain ~/.ssh/<box>
 ```
 
-Add a host alias so `ssh n300` just works and *only* this key is offered:
+Add a host alias so `ssh <box>` just works and *only* this key is offered:
 
 ```bash
 cat >> ~/.ssh/config <<'EOF'
 
-Host n300
+Host <box>
     HostName 192.168.1.50          # the box's IP or hostname
     User admin                     # your installer admin user; `build` after provisioning
-    IdentityFile ~/.ssh/n300
+    IdentityFile ~/.ssh/<box>
     IdentitiesOnly yes
     UseKeychain yes
     AddKeysToAgent yes
@@ -215,10 +216,10 @@ EOF
 
 ```bash
 # 1. copy the PUBLIC key to the box — this still uses your password, once
-ssh-copy-id -i ~/.ssh/n300.pub admin@192.168.1.50
+ssh-copy-id -i ~/.ssh/<box>.pub admin@192.168.1.50
 
 # 2. confirm key login works BEFORE disabling passwords
-ssh n300 true && echo "key login OK"
+ssh <box> true && echo "key login OK"
 
 # 3. only then, on the box, turn off password auth
 sudo sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config

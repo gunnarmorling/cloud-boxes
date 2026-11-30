@@ -166,19 +166,20 @@ Quick triage by error: `Connection timed out` → wrong target IP or SG blocking
 your client; `Connection refused` → reached the host, wrong port/sshd;
 `Permission denied` → networking is fine, it's a key/user problem.
 
-## Using the local N300 bench box
+## Using the homelab boxes
 
-The local N300 bench box is covered end to end — from ISO download and install
-through Ansible provisioning, maintenance and benchmark sessions — in
-[`n300/`](n300/README.md). It's provisioned with
-the same Ansible `base` role as the cloud boxes, via its own inventory and
-playbooks (`ansible/hosts.n300`, `n300-bootstrap.yml`, `n300.yml`); the Hetzner
-and AWS flows above don't apply to it.
+The homelab boxes are covered end to end — from ISO download and install
+through Ansible provisioning, maintenance, benchmark sessions and Hardwood's nightly
+regression job — in [`homelab/`](homelab/README.md), which also adds a further box.
+They're provisioned with the same Ansible `base` role as the cloud boxes, via their
+own inventory and playbooks (`ansible/hosts.homelab`, `homelab-bootstrap.yml`,
+`homelab.yml`); the Hetzner and AWS flows above don't apply to them. Each box's own
+facts are in its directory, the N300's in [`n300/`](n300/README.md).
 
 [`n300/claude-skill/`](n300/claude-skill/SKILL.md) is a Claude Code skill for
-working on the box (access, shared-box rules, pushing code to it). Symlink the
+working on the N300 (access, shared-box rules, pushing code to it). Symlink the
 directory into the Claude config as `skills/n300-profiling`; it reads the box's
-IP from `ansible/n300.local.yml`.
+IP from `ansible/hosts.homelab`.
 
 ## Shell access
 

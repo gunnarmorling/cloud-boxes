@@ -25,12 +25,13 @@ Read the matching file before acting; don't work from memory:
 | --- | --- |
 | run a profiler (`--prof perfnorm/perfasm/async/…`), inspect JIT output, or decide what bounds a benchmark | [`references/profiling.md`](references/profiling.md) |
 | pick a benchmark or its flags | `~/projects/hardwood-benchmarks/README.md` and `./run-<bench>.sh --help` on the box |
-| pin the clock or run `profiling-setup` | [`../benchmark.md`](../benchmark.md) |
-| update packages, reboot, or change the JDK | [`../maintain.md`](../maintain.md) |
-| reinstall or re-provision | [`../install.md`](../install.md), [`../provision.md`](../provision.md) |
+| pin the clock or run `profiling-setup` | [`homelab/benchmark.md`](../../homelab/benchmark.md) |
+| update packages, reboot, or change the JDK | [`homelab/maintain.md`](../../homelab/maintain.md) |
+| reinstall or re-provision | [`homelab/install.md`](../../homelab/install.md), [`homelab/provision.md`](../../homelab/provision.md) |
 
 Relative paths resolve inside the `cloud-boxes` repo this skill lives in
-(`n300/claude-skill/`); the box docs are its siblings under `n300/`.
+(`n300/claude-skill/`); the N300's facts are in `n300/README.md`, the docs shared by every
+homelab box under `homelab/`.
 
 ## Box state: `profiling-setup`
 
@@ -54,8 +55,8 @@ from the user's Mac; this container has no Ansible. Don't hot-patch
 
 - **Key:** `/workspace/_tmp/n300-claude` (use the absolute path — the working dir
   drifts). `chmod 600` it first. If it isn't there, ask the user; don't guess.
-- **Host:** `n300_host` in `/workspace/_tmp/cloud-boxes/ansible/n300.local.yml`
-  (gitignored). User `build`, port 22, passwordless sudo.
+- **Host:** `ansible_host` of the `n300` line in
+  `/workspace/_tmp/cloud-boxes/ansible/hosts.homelab` (gitignored). User `build`, port 22, passwordless sudo.
 - **Host key:** a fresh container has no `known_hosts`, so the first SSH fails with
   "Host key verification failed". Pass `-o StrictHostKeyChecking=accept-new` once
   and state the ED25519 fingerprint it accepted.
@@ -101,7 +102,7 @@ Also look at `who` and recent mtimes in `~/scratch` before a reboot. An idle che
 from earlier in the conversation is stale.
 
 **The nightly regression run** (`hardwood-nightly.timer`, 03:00 Berlin time, up to three hours;
-[`../benchmark.md`](../benchmark.md#nightly-regression-run)) holds `~/nightly/lock`
+[`homelab/benchmark.md`](../../homelab/benchmark.md#nightly-regression-run)) holds `~/nightly/lock`
 while it runs. Don't start a JVM or touch the clock while it does: any JVM outside
 its own service voids that night's results. Check with
 `flock -n ~/nightly/lock true || echo NIGHTLY`, and never delete `~/nightly`.
@@ -132,7 +133,7 @@ Push straight into the box checkouts (once per box:
 `git -C ~/projects/<repo> config receive.denyCurrentBranch updateInstead`):
 
 ```sh
-git remote add box "build@<n300_host>:projects/hardwood"      # or …/hardwood-benchmarks
+git remote add box "build@<n300 ansible_host>:projects/hardwood"      # or …/hardwood-benchmarks
 GIT_SSH_COMMAND="ssh -i /workspace/_tmp/n300-claude" git push -f box <local-branch>:<box-branch>
 ```
 
