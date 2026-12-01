@@ -1,8 +1,9 @@
 # Hardwood builds — Builds on a homelab box
 
 Covers building Hardwood on a box in the `hardwood_builds` group instead of in the dev
-container: work is pushed to the box's clone and built there by `hw-build`, integration
-tests included.
+container: work is pushed to a branch of the box's clone and built there by `hw-build`,
+integration tests included. Claude sessions do this through the skill in
+[builds-skill/](builds-skill/SKILL.md).
 
 On `ryzen-9950x` a `./mvnw verify` takes about 60 s, push included, against about 90 s in
 the dev container; with `-DskipITs` about 53 s against 84 s (2026-12-01, `main` at
@@ -11,25 +12,28 @@ the dev container; with `-DskipITs` about 53 s against 84 s (2026-12-01, `main` 
 ## Setup
 
 The `hardwood_builds` role ([02_provision.md](02_provision.md) §1) gives the box Podman,
-whose socket starts on first use, the clone `~/projects/hardwood`, which takes pushes into
-its checked-out branch, and `/usr/local/bin/hw-build`. In the checkout that builds are
-pushed from, once:
-
-```bash
-git remote add <box> build@<box address>:projects/hardwood
-```
+whose socket starts on first use, the clone `~/projects/hardwood` and
+`/usr/local/bin/hw-build`.
 
 ## Building
 
 ```bash
-git push -f <box> HEAD:main                      # what to build; only committed work transfers
-ssh <box> hw-build start verify                  # Maven's arguments; prints the build's log
+builds-skill/scripts/push-tree build@<box address> <key> <name>   # the working tree, as a commit, to branch <name>
+ssh <box> hw-build start <name> verify           # Maven's arguments; prints the build's log
 ssh <box> hw-build wait <log>                    # waits up to 30 s; "EXIT <status> <seconds>s" once done
 ```
 
+`push-tree` commits the working tree, uncommitted and untracked files included, on top of
+`HEAD` in a scratch index, so the checkout's index and files stay as they are. A plain
+`git push -f build@<box address>:projects/hardwood HEAD:refs/heads/<name>` builds committed
+work only. `hw-build` checks branch `<name>` out into the worktree `~/builds/<name>`, which
+keeps its `target/` for the next build of that name: builds of one name queue, different
+names build side by side.
+
 Each build runs as a transient unit of `build`'s user manager, so it outlives the session
-that started it, and a caller polls with `wait` instead of holding a session open. The log
-is `~/scratch/builds/hw-build-<date>-<time>.log`.
+that started it, and a caller polls with `wait` instead of holding a session open. A build
+ends after 300 s with status 124. The log is
+`~/scratch/builds/hw-build-<name>-<date>-<time>.log`.
 
 Integration tests reach s3proxy through Testcontainers on rootless Podman
 (`DOCKER_HOST` is Podman's socket, Ryuk is off). `build`'s containers run without SELinux

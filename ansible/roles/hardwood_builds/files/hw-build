@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Builds of Hardwood on this box, pushed to ~/projects/hardwood (receive.denyCurrentBranch
-# updateInstead), each as a transient systemd unit of its own, so that a caller polls a log
-# instead of holding a session open for the length of a build.
+# Builds of Hardwood on this box, each as a transient systemd unit of its own, so that a
+# caller polls a log instead of holding a session open for the length of a build. A caller
+# pushes what to build to a branch NAME of ~/projects/hardwood; the build checks that branch
+# out into the worktree ~/builds/NAME, which keeps its target/ for the next build of NAME.
+# Builds of one NAME run one after the other, builds of different NAMEs side by side.
 #
-#   hw-build start [maven args...]   e.g. hw-build start verify -DskipITs; prints the log path
-#   hw-build wait LOG [secs]         waits up to secs (default 30); prints the build's last
-#                                    line, "EXIT <status> <seconds>s", once it has ended
+#   hw-build start NAME [maven args...]  e.g. hw-build start my-branch verify -DskipITs;
+#                                        prints the log path
+#   hw-build wait LOG [secs]             waits up to secs (default 30); prints the build's last
+#                                        line, "EXIT <status> <seconds>s", once it has ended
 #
 # Integration tests run against Podman through Testcontainers. A build refuses to start
 # while the nightly job runs or will start soon, or while profiling-setup holds a pin: a
@@ -13,13 +16,18 @@
 # removes the containers Testcontainers left, whose s3proxy is a JVM the night would see.
 set -euo pipefail
 REPO="$HOME/projects/hardwood"
+TREES="$HOME/builds"
 LOGS="$HOME/scratch/builds"
+TIMEOUT_S=300
 NIGHT_MARGIN_MIN=20
 
 refuse() { echo "hw-build: $*" >&2; exit 1; }
 
 start() {
+  local name="${1:-}"
+  [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || refuse "start needs a NAME ([A-Za-z0-9._-]+)"
   [ -d "$REPO/.git" ] || refuse "no clone at $REPO"
+  git -C "$REPO" rev-parse -q --verify "refs/heads/$name" > /dev/null || refuse "no branch $name pushed to $REPO"
   if [ -e "$HOME/nightly/lock" ] && ! flock -n "$HOME/nightly/lock" true; then refuse "the nightly job runs"; fi
   [ -f /run/profiling-setup.state ] && refuse "profiling-setup holds a pin or apply ('profiling-setup status')"
   local next
@@ -30,7 +38,7 @@ start() {
   fi
   mkdir -p "$LOGS"
   local unit log
-  unit="hw-build-$(date +%Y%m%d-%H%M%S)"
+  unit="hw-build-$name-$(date +%Y%m%d-%H%M%S)"
   log="$LOGS/$unit.log"
   systemd-run --user --quiet --collect --unit="$unit" \
     --setenv=DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock" \
@@ -39,12 +47,23 @@ start() {
   echo "$log"
 }
 
-run() {   # LOG maven args...
-  local log="$1" status s
-  shift
-  cd "$REPO"
+run() {   # LOG NAME maven args...
+  local log="$1" name="$2" tree="$TREES/$2" status s
+  shift 2
+  mkdir -p "$TREES"
+  exec 9> "$TREES/$name.lock"
+  flock 9
   s=$(date +%s)
-  { echo "hw-build: $(git log --oneline -1), ./mvnw $*"; timeout 1800 ./mvnw "$@"; } > "$log" 2>&1 && status=0 || status=$?
+  {
+    if [ -d "$tree" ]; then
+      git -C "$tree" checkout -q --detach --force "$name" && git -C "$tree" clean -fdq
+    else
+      git -C "$REPO" worktree add -q --detach "$tree" "$name"
+    fi
+    cd "$tree"
+    echo "hw-build: $(git log --oneline -1), ./mvnw $*"
+    timeout "$TIMEOUT_S" ./mvnw "$@"
+  } > "$log" 2>&1 && status=0 || status=$?
   podman ps -aq --filter label=org.testcontainers=true | xargs -r podman rm -f > /dev/null 2>&1 || true
   echo "EXIT $status $(( $(date +%s) - s ))s" >> "$log"
 }
@@ -62,5 +81,5 @@ case "${1:-}" in
   start) shift; start "$@" ;;
   run) shift; run "$@" ;;
   wait) shift; wait_for "$@" ;;
-  *) echo "usage: hw-build start [maven args...] | wait LOG [secs]" >&2; exit 2 ;;
+  *) echo "usage: hw-build start NAME [maven args...] | wait LOG [secs]" >&2; exit 2 ;;
 esac

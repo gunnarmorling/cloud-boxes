@@ -1,0 +1,65 @@
+---
+name: hardwood-homelab-build
+description: >-
+  Build and test Hardwood (./mvnw verify, with or without -DskipITs, or any other Maven
+  goal) on a homelab build box instead of in the dev container: about a third faster, and
+  the integration tests run there with Testcontainers on Podman. Use whenever a Hardwood
+  build or test run is due, whether the user asks for it ("build", "run the tests", "run
+  verify", "does it compile") or the workflow calls for one; fall back to ./mvnw in the
+  container only when the box refuses or can't be reached. Not for benchmarks or
+  profiling, and not for build timings meant to describe the container.
+---
+
+# Hardwood builds on a homelab box
+
+The working tree, uncommitted changes and untracked files included, is pushed as a snapshot
+commit to a branch of the box's clone, built there in a worktree of its own by `hw-build`,
+and followed through its log. Background: `homelab/05_builds.md` in this repo.
+
+## The box
+
+A box of the `[hardwood_builds]` group in
+`/workspace/_tmp/cloud-boxes/ansible/hosts.homelab`: user `build`, address its
+`ansible_host`, key `/workspace/_tmp/<box>-claude` (`chmod 600`; absent → ask the user).
+Today: `ryzen-9950x`, `build@192.168.178.99`, key `/workspace/_tmp/ryzen-9950x-claude`.
+A fresh container has no `known_hosts`: pass `-o StrictHostKeyChecking=accept-new` once.
+
+## A build
+
+```bash
+BOX=build@192.168.178.99; KEY=/workspace/_tmp/ryzen-9950x-claude
+SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes $BOX"
+NAME=$(basename "$(git rev-parse --show-toplevel)")        # one name per checkout or worktree
+<skill dir>/scripts/push-tree "$BOX" "$KEY" "$NAME"         # from the checkout to build
+LOG=$($SSH hw-build start "$NAME" verify -DskipITs)         # Maven's arguments, as for ./mvnw
+$SSH hw-build wait "$LOG" 120                               # repeat until "EXIT <status> <secs>s"
+```
+
+- **Name:** the checkout's directory name. Its worktree `~/builds/<name>` on the box keeps
+  `target/`, so the next build of that name is incremental; builds of one name queue,
+  different names build side by side.
+- **Which build:** the CLAUDE.md rules apply unchanged: `-DskipITs` while iterating, full
+  `verify` before pushing and for changes the integration tests cover.
+- **Failures:** read the log over SSH, narrowed: `$SSH "grep -nE 'ERROR|FAIL|Tests run:.*Fail' $LOG | head -40"`,
+  then the surefire report under `~/builds/<name>/<module>/target/surefire-reports/`.
+  Build output stays on the box; artifacts the container needs (a CLI jar, JMH results)
+  are copied back with `scp`.
+- **Timeout:** a build ends after 300 s with `EXIT 124`: treat it as a hang, as the 180 s
+  rule of CLAUDE.md does.
+- One SSH call per step, never an interactive shell, never `pkill -f` on the box.
+
+## When to build in the container instead
+
+- `hw-build start` refuses (exits 1 with a reason) while the nightly benchmark run holds
+  its lock, within 20 minutes of its start (03:00 Berlin) and while `profiling-setup`
+  holds a pin. Don't work around it: build in the container and say so.
+- The box doesn't answer (powered off, network): build in the container and say so.
+- Timing the build or the test suite for the container's sake.
+
+## The box is shared
+
+The box also runs the nightly benchmarks and other sessions' builds and benchmarks. Only
+`hw-build` starts JVMs there for builds: never run `./mvnw` on the box directly, since a JVM
+outside its guards voids a night. Clean up only what is yours: `~/builds/<name>` and its
+branch can go once the checkout they belong to is gone
+(`$SSH "git -C ~/projects/hardwood worktree remove --force ~/builds/<name> && git -C ~/projects/hardwood branch -D <name>"`).

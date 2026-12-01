@@ -39,18 +39,10 @@
   environment:
     XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
 
-- name: Have the Hardwood clone that builds take pushes into
+- name: Have the Hardwood clone whose branches builds are pushed to
   command: git clone -q https://github.com/hardwood-hq/hardwood.git /home/{{ user }}/projects/hardwood
   args:
     creates: /home/{{ user }}/projects/hardwood/.git
-
-- name: Let pushes update the clone's checked-out branch
-  shell: |
-    r=/home/{{ user }}/projects/hardwood
-    [ "$(git -C $r config --get receive.denyCurrentBranch)" = updateInstead ] && exit
-    git -C $r config receive.denyCurrentBranch updateInstead && echo set
-  register: deny_current_branch
-  changed_when: "'set' in deny_current_branch.stdout"
 
 - name: Have hw-build
   become: true
