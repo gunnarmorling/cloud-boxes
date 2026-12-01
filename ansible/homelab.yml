@@ -11,6 +11,8 @@
 #                     rather than configuring it permanently (homelab/03_benchmark.md)
 #   hardwood_nightly  the timer of Hardwood's nightly regression run, under the box's
 #                     hardwood_nightly_machine; a child group of benchmarking
+#   hardwood_builds   builds of Hardwood pushed from elsewhere: a clone that takes pushes,
+#                     Podman for the integration tests, hw-build (homelab/05_builds.md)
 #   docker            Docker, for boxes that are not in benchmarking: its always-on daemon
 #                     works against the quiet measurement environment a benchmarking box needs
 #
@@ -75,6 +77,13 @@
     - vars.yml
   roles:
     - hardwood_nightly
+
+- hosts: hardwood_builds
+  remote_user: build
+  vars_files:
+    - vars.yml
+  roles:
+    - hardwood_builds
 
 - hosts: docker
   remote_user: build

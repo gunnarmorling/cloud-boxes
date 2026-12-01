@@ -4,7 +4,8 @@ Covers the homelab boxes: installed by hand with Fedora Server, and provisioned 
 same Ansible playbooks from one inventory (`ansible/hosts.homelab`). Every box gets the
 base tooling; the inventory groups it is listed in give it its purposes
 ([02_provision.md](02_provision.md) §1): `benchmarking` for benchmarks and profiling,
-`hardwood_nightly` for Hardwood's nightly regression job, `docker` for Docker.
+`hardwood_nightly` for Hardwood's nightly regression job, `hardwood_builds` for builds of
+Hardwood pushed from the dev container, `docker` for Docker.
 
 | File | Covers | When |
 | --- | --- | --- |
@@ -12,11 +13,12 @@ base tooling; the inventory groups it is listed in give it its purposes
 | [02_provision.md](02_provision.md) | Inventory and purpose groups, the playbooks, JDK, hsdis | After install; after each Fedora release upgrade; when a box's purposes change |
 | [03_benchmark.md](03_benchmark.md) | Benchmarking boxes: `profiling-setup`, calibration, the nightly regression job | Every benchmark session |
 | [04_maintain.md](04_maintain.md) | Packages and kernel, JDK and hsdis, async-profiler, firmware, release upgrades | Routinely; on a benchmarking box between measurement series |
+| [05_builds.md](05_builds.md) | Builds of Hardwood pushed to a box: `hw-build`, Podman for the integration tests | Instead of building in the dev container |
 
 | Box | Purposes | Page |
 | --- | --- | --- |
 | `n300` | `benchmarking`, `hardwood_nightly` | [n300/README.md](../n300/README.md) |
-| `ryzen-9950x` | `benchmarking`, `hardwood_nightly` | [ryzen-9950x/README.md](../ryzen-9950x/README.md) |
+| `ryzen-9950x` | `benchmarking`, `hardwood_nightly`, `hardwood_builds` | [ryzen-9950x/README.md](../ryzen-9950x/README.md) |
 
 ## Adding a box
 

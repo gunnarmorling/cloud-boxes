@@ -18,6 +18,7 @@
 #                       hardwood-benchmark-results if not the box's name),
 #                       hardwood_nightly_args (nightly.sh options, e.g. --no-alert while
 #                       calibrating), hardwood_nightly_enabled=false (pauses the timer)
+#   [hardwood_builds]   builds of Hardwood pushed from elsewhere, Podman, hw-build
 #   [docker]            Docker; not for a box in benchmarking
 [homelab]
 n300 ansible_host=192.168.1.50 admin_user=admin
@@ -31,6 +32,9 @@ box3 ansible_host=192.168.1.52 admin_user=admin
 n300 hardwood_nightly_args=--no-alert
 box2 hardwood_nightly_args=--no-alert
 
+[hardwood_builds]
+box2
+
 [docker]
 box3
 
@@ -40,4 +44,5 @@ hardwood_nightly
 
 [homelab:children]
 benchmarking
+hardwood_builds
 docker

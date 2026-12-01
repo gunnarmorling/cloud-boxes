@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Builds of Hardwood on this box, pushed to ~/projects/hardwood (receive.denyCurrentBranch
+# updateInstead), each as a transient systemd unit of its own, so that a caller polls a log
+# instead of holding a session open for the length of a build.
+#
+#   hw-build start [maven args...]   e.g. hw-build start verify -DskipITs; prints the log path
+#   hw-build wait LOG [secs]         waits up to secs (default 30); prints the build's last
+#                                    line, "EXIT <status> <seconds>s", once it has ended
+#
+# Integration tests run against Podman through Testcontainers. A build refuses to start
+# while the nightly job runs or will start soon, or while profiling-setup holds a pin: a
+# JVM at 03:00 makes the night skip, one during it voids the night. At its end a build
+# removes the containers Testcontainers left, whose s3proxy is a JVM the night would see.
+set -euo pipefail
+REPO="$HOME/projects/hardwood"
+LOGS="$HOME/scratch/builds"
+NIGHT_MARGIN_MIN=20
+
+refuse() { echo "hw-build: $*" >&2; exit 1; }
+
+start() {
+  [ -d "$REPO/.git" ] || refuse "no clone at $REPO"
+  if [ -e "$HOME/nightly/lock" ] && ! flock -n "$HOME/nightly/lock" true; then refuse "the nightly job runs"; fi
+  [ -f /run/profiling-setup.state ] && refuse "profiling-setup holds a pin or apply ('profiling-setup status')"
+  local next
+  next="$(systemctl show -p NextElapseUSecRealtime --value hardwood-nightly.timer 2>/dev/null || true)"
+  if [ -n "$next" ] && [ "$next" != n/a ] && \
+     (( $(date -d "$next" +%s) - $(date +%s) < NIGHT_MARGIN_MIN * 60 )); then
+    refuse "the nightly job starts at $next"
+  fi
+  mkdir -p "$LOGS"
+  local unit log
+  unit="hw-build-$(date +%Y%m%d-%H%M%S)"
+  log="$LOGS/$unit.log"
+  systemd-run --user --quiet --collect --unit="$unit" \
+    --setenv=DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock" \
+    --setenv=TESTCONTAINERS_RYUK_DISABLED=true \
+    /bin/bash -lc "$(printf '%q ' "$0" run "$log" "$@")"
+  echo "$log"
+}
+
+run() {   # LOG maven args...
+  local log="$1" status s
+  shift
+  cd "$REPO"
+  s=$(date +%s)
+  { echo "hw-build: $(git log --oneline -1), ./mvnw $*"; timeout 1800 ./mvnw "$@"; } > "$log" 2>&1 && status=0 || status=$?
+  podman ps -aq --filter label=org.testcontainers=true | xargs -r podman rm -f > /dev/null 2>&1 || true
+  echo "EXIT $status $(( $(date +%s) - s ))s" >> "$log"
+}
+
+wait_for() {   # LOG [secs]
+  local log="$1" secs="${2:-30}" i
+  for (( i = 0; i < secs; i++ )); do
+    if grep -q '^EXIT ' "$log" 2>/dev/null; then tail -1 "$log"; return 0; fi
+    sleep 1
+  done
+  echo "running: $(grep -cE '^\[INFO\] (Building|Tests run)' "$log" 2>/dev/null || echo 0) progress lines"
+}
+
+case "${1:-}" in
+  start) shift; start "$@" ;;
+  run) shift; run "$@" ;;
+  wait) shift; wait_for "$@" ;;
+  *) echo "usage: hw-build start [maven args...] | wait LOG [secs]" >&2; exit 2 ;;
+esac

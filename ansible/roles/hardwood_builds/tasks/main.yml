@@ -1,0 +1,60 @@
+# Builds of Hardwood pushed from elsewhere (homelab/05_builds.md): a clone that takes pushes,
+# Podman for the integration tests' Testcontainers, and hw-build, which runs each build as a
+# transient unit of build's user manager and keeps it out of the nightly job's way.
+- name: Have Podman
+  become: true
+  dnf:
+    name: podman
+    state: present
+
+# build's user manager has to run without a login: it runs the builds and Podman's socket.
+- name: Let build's user services run without a login
+  become: true
+  command: loginctl enable-linger {{ user }}
+  args:
+    creates: /var/lib/systemd/linger/{{ user }}
+
+- name: Have build's container settings directory
+  file:
+    path: /home/{{ user }}/.config/containers
+    state: directory
+    mode: "0755"
+
+# SELinux labels would keep a container from reading what Testcontainers bind-mounts into
+# it, such as the s3proxy data directory of the S3 tests; Podman relabels nothing with them off.
+- name: Have build's container settings
+  copy:
+    dest: /home/{{ user }}/.config/containers/containers.conf
+    content: |
+      [containers]
+      label = false
+    mode: "0644"
+
+- name: Have Podman's socket for build, started on first use
+  systemd:
+    name: podman.socket
+    scope: user
+    enabled: true
+    state: started
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
+
+- name: Have the Hardwood clone that builds take pushes into
+  command: git clone -q https://github.com/hardwood-hq/hardwood.git /home/{{ user }}/projects/hardwood
+  args:
+    creates: /home/{{ user }}/projects/hardwood/.git
+
+- name: Let pushes update the clone's checked-out branch
+  shell: |
+    r=/home/{{ user }}/projects/hardwood
+    [ "$(git -C $r config --get receive.denyCurrentBranch)" = updateInstead ] && exit
+    git -C $r config receive.denyCurrentBranch updateInstead && echo set
+  register: deny_current_branch
+  changed_when: "'set' in deny_current_branch.stdout"
+
+- name: Have hw-build
+  become: true
+  copy:
+    src: hw-build
+    dest: /usr/local/bin/hw-build
+    mode: "0755"
