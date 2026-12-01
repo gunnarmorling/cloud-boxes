@@ -43,6 +43,9 @@ Hardwood pushed from the dev container, `docker` for Docker.
    ssh <box> 'cat >> ~/.ssh/authorized_keys' < ~/Development/hardwood/_tmp/<box>-claude.pub
    ```
 
+   Claude reaches the box as `build@<box>`, so `<box>` has to resolve from the
+   container (`getent hosts <box>`).
+
    The key has `build`'s rights, passwordless `sudo` included; deleting its line
    revokes it, and the playbooks leave it alone.
 

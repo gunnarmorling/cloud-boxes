@@ -19,15 +19,16 @@ and followed through its log. Background: `homelab/05_builds.md` in this repo.
 ## The box
 
 A box of the `[hardwood_builds]` group in
-`/workspace/_tmp/cloud-boxes/ansible/hosts.homelab`: user `build`, address its
-`ansible_host`, key `/workspace/_tmp/<box>-claude` (`chmod 600`; absent → ask the user).
-Today: `ryzen-9950x`, `build@192.168.178.99`, key `/workspace/_tmp/ryzen-9950x-claude`.
+`/workspace/_tmp/cloud-boxes/ansible/hosts.homelab`, reached by its name: `build@<box>`,
+key `/workspace/_tmp/<box>-claude` (`chmod 600`; absent → ask the user). Today:
+`ryzen-9950x`. Use the name, never an address: committed files carry no addresses. A name
+that doesn't resolve → ask the user.
 A fresh container has no `known_hosts`: pass `-o StrictHostKeyChecking=accept-new` once.
 
 ## A build
 
 ```bash
-BOX=build@192.168.178.99; KEY=/workspace/_tmp/ryzen-9950x-claude
+BOX=build@ryzen-9950x; KEY=/workspace/_tmp/ryzen-9950x-claude
 SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes $BOX"
 NAME=$(basename "$(git rev-parse --show-toplevel)")        # one name per checkout or worktree
 <skill dir>/scripts/push-tree "$BOX" "$KEY" "$NAME"         # from the checkout to build

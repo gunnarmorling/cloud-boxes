@@ -2,7 +2,7 @@
 # Pushes the working tree of the current Hardwood checkout (tracked and untracked files, not
 # ignored ones) as a commit on top of HEAD to branch NAME of a build box's clone. Leaves the
 # checkout's index, HEAD and files alone: the commit is built in a scratch index.
-#   push-tree BOX KEY NAME    e.g. push-tree build@192.168.178.99 /workspace/_tmp/ryzen-9950x-claude my-branch
+#   push-tree BOX KEY NAME    e.g. push-tree build@ryzen-9950x /workspace/_tmp/ryzen-9950x-claude my-branch
 set -euo pipefail
 [ $# -eq 3 ] || { echo "usage: push-tree BOX KEY NAME" >&2; exit 2; }
 box="$1" key="$2" name="$3"

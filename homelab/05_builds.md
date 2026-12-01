@@ -18,14 +18,14 @@ whose socket starts on first use, the clone `~/projects/hardwood` and
 ## Building
 
 ```bash
-builds-skill/scripts/push-tree build@<box address> <key> <name>   # the working tree, as a commit, to branch <name>
+builds-skill/scripts/push-tree build@<box> <key> <name>   # the working tree, as a commit, to branch <name>
 ssh <box> hw-build start <name> verify           # Maven's arguments; prints the build's log
 ssh <box> hw-build wait <log>                    # waits up to 30 s; "EXIT <status> <seconds>s" once done
 ```
 
 `push-tree` commits the working tree, uncommitted and untracked files included, on top of
 `HEAD` in a scratch index, so the checkout's index and files stay as they are. A plain
-`git push -f build@<box address>:projects/hardwood HEAD:refs/heads/<name>` builds committed
+`git push -f build@<box>:projects/hardwood HEAD:refs/heads/<name>` builds committed
 work only. `hw-build` checks branch `<name>` out into the worktree `~/builds/<name>`, which
 keeps its `target/` for the next build of that name: builds of one name queue, different
 names build side by side.

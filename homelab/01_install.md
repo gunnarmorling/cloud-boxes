@@ -162,7 +162,9 @@ Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
   matches its keys.
 - **Network & Hostname** → toggle the wired NIC (or WiFi) **On** and enable "Connect
   automatically", so the box is on the network the instant it reboots, and reserve
-  its address in the router. On a board with a separate WiFi antenna, attach it
+  its address in the router. The router has to resolve the box's host name, as home
+  routers that register their DHCP clients' names do: the docs, the skills and the dev container reach
+  a box as `<box>`, never by an address. On a board with a separate WiFi antenna, attach it
   first. The host name set here may not survive the install; the bootstrap playbook
   sets it to the box's inventory name.
 - **Root Account / User Creation** → create your admin user ("Make this user
@@ -194,7 +196,7 @@ Add a host alias so `ssh <box>` just works and *only* this key is offered:
 cat >> ~/.ssh/config <<'EOF'
 
 Host <box>
-    HostName 192.168.1.50          # the box's IP or hostname
+    HostName <box>                 # its host name; its IP until the bootstrap sets the name
     User admin                     # your installer admin user; `build` after provisioning
     IdentityFile ~/.ssh/<box>
     IdentitiesOnly yes

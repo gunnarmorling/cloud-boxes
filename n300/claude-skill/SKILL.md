@@ -57,8 +57,8 @@ hot-patch `/usr/local/sbin` on the box.
 
 - **Key:** `/workspace/_tmp/n300-claude` (use the absolute path — the working dir
   drifts). `chmod 600` it first. If it isn't there, ask the user; don't guess.
-- **Host:** `ansible_host` of the `n300` line in
-  `/workspace/_tmp/cloud-boxes/ansible/hosts.homelab` (gitignored). User `build`, port 22, passwordless sudo.
+- **Host:** `build@n300`, by name; never write its address into a committed file. If the
+  name doesn't resolve, ask the user. Port 22, passwordless sudo.
 - **Host key:** a fresh container has no `known_hosts`, so the first SSH fails with
   "Host key verification failed". Pass `-o StrictHostKeyChecking=accept-new` once
   and state the ED25519 fingerprint it accepted.
@@ -135,7 +135,7 @@ Push straight into the box checkouts (once per box:
 `git -C ~/projects/<repo> config receive.denyCurrentBranch updateInstead`):
 
 ```sh
-git remote add box "build@<n300 ansible_host>:projects/hardwood"      # or …/hardwood-benchmarks
+git remote add box "build@n300:projects/hardwood"      # or …/hardwood-benchmarks
 GIT_SSH_COMMAND="ssh -i /workspace/_tmp/n300-claude" git push -f box <local-branch>:<box-branch>
 ```
 
