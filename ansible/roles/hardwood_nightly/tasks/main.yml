@@ -21,6 +21,15 @@
     content: "{{ hardwood_nightly_machine }}\n"
     mode: "0644"
 
+# The job's change-point detection, Apache Otava 0.8.0, runs on Python 3.10 to 3.14; where the
+# box's python3 is newer (Fedora 45: 3.15), nightly.sh builds Otava's venv with python3.14.
+- name: Have a Python for Otava
+  become: true
+  dnf:
+    name: python3.14
+    state: present
+  when: ansible_facts.python.version.major == 3 and ansible_facts.python.version.minor >= 15
+
 - name: Have the nightly job's home
   file:
     path: "/home/{{ user }}/nightly"
