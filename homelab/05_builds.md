@@ -20,6 +20,7 @@ whose socket starts on first use, the clone `~/projects/hardwood` and
 ```bash
 builds-skill/scripts/push-tree build@<box> <key> <name>   # the working tree, as a commit, to branch <name>
 ssh <box> hw-build start <name> verify           # Maven's arguments; prints the build's log
+ssh <box> hw-build follow <log>                  # modules, test totals and errors as they come; ends with the build
 ssh <box> hw-build wait <log>                    # waits up to 30 s; "EXIT <status> <seconds>s" once done
 ```
 
@@ -31,7 +32,8 @@ keeps its `target/` for the next build of that name: builds of one name queue, d
 names build side by side.
 
 Each build runs as a transient unit of `build`'s user manager, so it outlives the session
-that started it, and a caller polls with `wait` instead of holding a session open. A build
+that started it: a caller polls with `wait`, or follows with `follow`, whose session ends
+with the build's unit. A build
 ends after 300 s with status 124. The log is
 `~/scratch/builds/hw-build-<name>-<date>-<time>.log`.
 

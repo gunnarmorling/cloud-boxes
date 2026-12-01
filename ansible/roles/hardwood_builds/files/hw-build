@@ -9,6 +9,9 @@
 #                                        prints the log path
 #   hw-build wait LOG [secs]             waits up to secs (default 30); prints the build's last
 #                                        line, "EXIT <status> <seconds>s", once it has ended
+#   hw-build follow LOG                  prints a line per module once it has built, errors
+#                                        and the EXIT line; ends with the build, with its status
+#                                        (1 if it ended without an EXIT line)
 #
 # Integration tests run against Podman through Testcontainers. A build refuses to start
 # while the nightly job runs or will start soon, or while profiling-setup holds a pin: a
@@ -77,9 +80,37 @@ wait_for() {   # LOG [secs]
   echo "running: $(grep -cE '^\[INFO\] (Building|Tests run)' "$log" 2>/dev/null || echo 0) progress lines"
 }
 
+follow() {   # LOG
+  local log="$1" pid status
+  set +o pipefail   # the status is awk's: tail ends on SIGPIPE once awk has seen EXIT
+  local unit
+  unit="$(basename "$log" .log).service"
+  while [ ! -f "$log" ]; do   # the build writes its log once it has the lock of its NAME
+    systemctl --user is-active -q "$unit" || refuse "no log $log"
+    sleep 1
+  done
+  pid="$(systemctl --user show -p MainPID --value "$unit" 2>/dev/null || true)"
+  if [ "${pid:-0}" -gt 0 ]; then tail -n +1 -F --pid="$pid" "$log" 2> /dev/null; else cat "$log"; fi | awk '
+    # The reactor builds modules in parallel (-T): a module has built once its last goal,
+    # license:check, has run. No test totals: parallel output loses lines, and executions of
+    # the same tests overwrite their reports. A test fails the build with [ERROR] lines.
+    /^\[INFO\] Building .*\[[0-9]+\/[0-9]+\]$/ { n = $NF; sub(/^\[[0-9]+\//, "", n); sub(/\]$/, "", n); next }
+    /^\[INFO\] --- license:[^ ]*:check .* @ / {
+      m = $NF == "---" ? $(NF - 1) : $NF; sub(/^hardwood-/, "", m)
+      printf "[%d/%s] %s built\n", ++built, n, m; fflush(); next
+    }
+    /^\[ERROR\]/ { if (++e <= 20) print; else if (e == 21) print "[ERROR] ... more in the log"; fflush(); next }
+    /^EXIT / { done = 1; exit $2 }
+    END { if (!done) exit 1 }'
+  status=$?
+  grep '^EXIT ' "$log" | tail -1
+  return "$status"
+}
+
 case "${1:-}" in
   start) shift; start "$@" ;;
   run) shift; run "$@" ;;
   wait) shift; wait_for "$@" ;;
-  *) echo "usage: hw-build start NAME [maven args...] | wait LOG [secs]" >&2; exit 2 ;;
+  follow) shift; follow "$@" ;;
+  *) echo "usage: hw-build start NAME [maven args...] | wait LOG [secs] | follow LOG" >&2; exit 2 ;;
 esac

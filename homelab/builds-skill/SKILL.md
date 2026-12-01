@@ -33,8 +33,13 @@ SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes $BOX"
 NAME=$(basename "$(git rev-parse --show-toplevel)")        # one name per checkout or worktree
 <skill dir>/scripts/push-tree "$BOX" "$KEY" "$NAME"         # from the checkout to build
 LOG=$($SSH hw-build start "$NAME" verify -DskipITs)         # Maven's arguments, as for ./mvnw
-$SSH hw-build wait "$LOG" 120                               # repeat until "EXIT <status> <secs>s"
 ```
+
+Then follow it with the Monitor tool, so the user sees its progress in the chat: command
+`$SSH hw-build follow $LOG 2>&1` (the full ssh command, with `$LOG` filled in), timeout
+420000 ms. Each built module and each `[ERROR]` line arrives as an event; the
+monitor ends with the build's `EXIT <status> <secs>s` line and the build's status. Without the Monitor tool, poll
+with `$SSH hw-build wait "$LOG" 120` until it prints the `EXIT` line.
 
 - **Name:** the checkout's directory name. Its worktree `~/builds/<name>` on the box keeps
   `target/`, so the next build of that name is incremental; builds of one name queue,
