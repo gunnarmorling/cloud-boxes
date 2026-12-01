@@ -29,6 +29,7 @@
     - name: Read effective sshd configuration
       become: true
       command: /usr/sbin/sshd -T
+      check_mode: false   # read-only; runs under --check too, or the assertion sees no output
       changed_when: false
       register: sshd_effective
 
@@ -47,6 +48,7 @@
     - name: Check for the dnf5 Python bindings
       become: true
       command: rpm -q python3-libdnf5
+      check_mode: false   # read-only; under --check the install below is skipped anyway
       register: libdnf5_check
       changed_when: false
       failed_when: false
