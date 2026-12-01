@@ -17,6 +17,10 @@
 #                                  # --save records it in /etc/profiling-setup.conf
 #   sudo profiling-setup pin       # cap scaling_max_freq at the saved calibration
 #                                  # (reverted by `restore`)
+#   sudo profiling-setup verify [secs] [--clock GHz]
+#                                  # hold the pin (or GHz) under all-core load for secs
+#                                  # (default 300) and report whether clock and
+#                                  # temperature stay level; leaves the box as it was
 #
 # Why each knob matters for trustworthy numbers:
 #
@@ -33,6 +37,9 @@
 #     temperature and active-core count, so leaving it on makes numbers wander.
 #     Trade-off: lower absolute throughput, but stable. Comment out turbo_apply /
 #     turbo_restore below to keep turbo on.
+#   * SMT -> off (pin, apply, calibrate) — a thread sharing its core with a sibling
+#     runs slower whenever the sibling is busy, so where benchmark threads land
+#     would decide their speed. Boxes without SMT are left as they are.
 #   * Background timers (dnf-makecache, fstrim, dnf5-automatic) -> stopped for
 #     the session, so a metadata refresh or SSD trim can't land mid-measurement.
 #     Only timers that were active are stopped, and `restore` restarts exactly those.
@@ -47,6 +54,7 @@ set -euo pipefail
 
 STATE_FILE="${PROFILING_SETUP_STATE:-/run/profiling-setup.state}"
 CONF_FILE="${PROFILING_SETUP_CONF:-/etc/profiling-setup.conf}"   # written by `calibrate --save`
+LOCK_FILE="${PROFILING_SETUP_LOCK:-/run/profiling-setup.lock}"   # held by every command that changes state
 PARANOID_PROFILE="${PARANOID:-1}"   # 1 = own-process incl. kernel frames; 0 = also unprivileged system-wide
 GOV_GLOB=/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
 
@@ -163,6 +171,20 @@ maxfreq_restore() {
     return 0
 }
 
+# --- SMT: off while measuring, so no benchmark thread shares a core with another ---
+SMT_CONTROL=/sys/devices/system/cpu/smt/control
+smt_apply() {
+    [[ "$(cat "${SMT_CONTROL}" 2>/dev/null || true)" == on ]] || return 0   # off, forceoff, notsupported: nothing to do
+    save_original smt_control on
+    echo off > "${SMT_CONTROL}"
+    printf '  %-28s -> off (%s CPUs online)\n' smt "$(nproc)"
+}
+smt_restore() {
+    local orig; orig="$(get_original smt_control)"; [[ -z "${orig}" ]] && return 0
+    echo "${orig}" > "${SMT_CONTROL}"
+    printf '  %-28s -> %s\n' smt "${orig}"
+}
+
 # --- clock pin: governor performance + scaling_max_freq cap (shared by calibrate --pin and pin) ---
 pin_apply() {   # khz
     save_original scaling_governor "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true)"
@@ -171,7 +193,12 @@ pin_apply() {   # khz
     for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > "${f}" 2>/dev/null || true; done
     for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq;  do echo "$1"     > "${f}" 2>/dev/null || true; done
     echo "  PINNED scaling_max_freq at $(awk "BEGIN{printf \"%.2f GHz\", $1/1e6}") (governor performance). 'restore' reverts."
-    if [[ "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || echo 0)" == 1 ]]; then
+    local base; base="$(freq_base_khz)"
+    if [[ -n "${base}" ]] && (( $1 <= base )); then
+        # a pin at or below the base clock needs no boost, and turning boost off is the limit
+        # that also holds where the CPU ignores the driver's cap (ryzen-9950x/README.md)
+        turbo_apply
+    elif [[ "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || echo 0)" == 1 ]]; then
         echo "  WARNING: turbo is off (intel_pstate/no_turbo=1), so the clock stays at base, below the pin." >&2
     fi
 }
@@ -183,6 +210,7 @@ pin() {
     local khz; khz="$(conf_value PIN_KHZ)"
     [[ "${khz}" =~ ^[0-9]+$ ]] || { echo "No PIN_KHZ in ${CONF_FILE}; run 'sudo $0 calibrate 90 --save' on an idle box first." >&2; exit 1; }
     echo "Pinning at the calibration saved $(conf_value CALIBRATED) (${CONF_FILE}):"
+    smt_apply
     pin_apply "${khz}"
 }
 
@@ -209,7 +237,12 @@ rapl_energy_uj() {   # summed package-domain energy (microjoules); empty if unre
 }
 
 pkg_temp_c() {   # package temperature in whole degrees C; empty if none
-    local zone type t best=
+    local zone type t best='' h
+    # AMD exposes no thermal zones; its package temperature is k10temp's Tctl (temp1)
+    for h in /sys/class/hwmon/hwmon*; do
+        [[ "$(cat "${h}/name" 2>/dev/null)" == k10temp && -r "${h}/temp1_input" ]] || continue
+        echo $(( $(cat "${h}/temp1_input") / 1000 )); return
+    done
     for zone in /sys/class/thermal/thermal_zone*; do
         [[ -r "${zone}/temp" ]] || continue
         t="$(cat "${zone}/temp" 2>/dev/null)"; [[ -n "${t}" ]] || continue
@@ -222,7 +255,14 @@ pkg_temp_c() {   # package temperature in whole degrees C; empty if none
 }
 
 freq_ceiling_khz() { cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null || true; }
-freq_base_khz()    { cat /sys/devices/system/cpu/cpu0/cpufreq/base_frequency  2>/dev/null || true; }
+freq_base_khz() {   # the highest clock without boost; empty if the driver does not say
+    local c=/sys/devices/system/cpu/cpu0/cpufreq
+    if [[ -r "${c}/base_frequency" ]]; then cat "${c}/base_frequency"            # intel_pstate
+    elif [[ -r "${c}/scaling_available_frequencies" ]]; then                    # acpi-cpufreq: its fixed clock levels
+        tr ' ' '\n' < "${c}/scaling_available_frequencies" | sort -n | tail -1
+    fi
+    return 0
+}
 
 check() {
     local thr temp rapl cur ceil
@@ -308,8 +348,24 @@ guard() {
 # (what it drops to after the PL2->PL1 boost transient = the sustainable all-core
 # frequency), and report it. With --pin, cap scaling_max_freq there so 1-thread
 # and 8-thread runs share one core-count-independent clock. Wired into `restore`.
+mean_clock_ghz() {   # mean current clock of the online CPUs
+    cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | awk '{s+=$1; n++} END{if(n) printf "%.2f", s/n/1e6}'
+}
+# every 5 s for $1 seconds: elapsed time, package temperature, mean clock; also appended to $2
+progress() {   # secs [log]
+    local t=0
+    while sleep 5 && (( (t += 5) <= $1 )); do
+        printf '  %3ds  %4s C  %s GHz\n' "${t}" "$(pkg_temp_c)" "$(mean_clock_ghz)" | tee -a "${2:-/dev/null}"
+    done
+}
+load_all_cores() {   # secs; one busy loop per online CPU, their PIDs in LOAD_PIDS (children of this shell, so `wait` works)
+    local i; LOAD_PIDS=()
+    for (( i=0; i<$(nproc); i++ )); do timeout "$1" bash -c 'while :; do :; done' & LOAD_PIDS+=($!); done
+}
+
 calibrate() {
     require_root calibrate
+    [[ -f "${STATE_FILE}" ]] && { echo "Profiling mode is active (${STATE_FILE}); restore it before calibrating." >&2; exit 1; }
     local secs=60 pin=0 save=0 a
     for a in "$@"; do
         case "${a}" in
@@ -319,6 +375,9 @@ calibrate() {
             *) secs="${a}" ;;
         esac
     done
+    # measure as the pin will run: SMT off, so the settled clock is that of the real cores
+    local sv_smt; sv_smt="$(cat "${SMT_CONTROL}" 2>/dev/null || true)"
+    [[ "${sv_smt}" == on ]] && echo off > "${SMT_CONTROL}"
     local ncpu; ncpu="$(nproc)"
     # snapshot the freq state so a measure-only run leaves the box as it found it
     local sv_gov sv_max sv_turbo hwmax f
@@ -332,21 +391,25 @@ calibrate() {
     [[ -n "${hwmax}" ]] && for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do echo "${hwmax}" > "${f}" 2>/dev/null || true; done
 
     echo "Calibrating: ${ncpu}-core load for ${secs}s; measuring the settled tail clock..."
-    local pids=() i
-    for (( i=0; i<ncpu; i++ )); do timeout "${secs}" bash -c 'while :; do :; done' & pids+=($!); done
+    load_all_cores "${secs}"
+    progress "${secs}" & local mon=$!
     local warm; warm=$(( secs > 20 ? secs - 12 : secs / 2 )); sleep "${warm}"
     local thr0 e0 pf win=10 cyc
     thr0="$(sum_throttle)"; e0="$(rapl_energy_uj)"; pf="$(mktemp)"
     LC_ALL=C perf stat -a -e cycles -o "${pf}" -- sleep "${win}" 2>/dev/null || true
     local thr1 e1 t1; thr1="$(sum_throttle)"; e1="$(rapl_energy_uj)"; t1="$(pkg_temp_c)"
     cyc="$(awk '/cycles/{print $1; exit}' "${pf}" | tr -d ,)"; rm -f "${pf}"
-    wait "${pids[@]}" 2>/dev/null || true
+    wait "${LOAD_PIDS[@]}" 2>/dev/null || true
+    kill "${mon}" 2>/dev/null || true; wait "${mon}" 2>/dev/null || true
 
-    local ghz="" watts="" dthr pin_khz=""
+    local ghz="" watts="" dthr pin_khz="" levels=""
     dthr=$(( thr1 - thr0 ))
     if [[ -n "${cyc}" ]]; then
         ghz="$(awk "BEGIN{printf \"%.2f\", ${cyc}/${win}/${ncpu}/1e9}")"
         pin_khz="$(awk "BEGIN{printf \"%d\", int(${ghz}*1e6*0.97/100000)*100000}")"
+        # a driver with fixed clock levels (acpi-cpufreq) sets only those: round down to one
+        levels="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_frequencies 2>/dev/null || true)"
+        [[ -n "${levels}" ]] && pin_khz="$(tr ' ' '\n' <<< "${levels}" | awk -v p="${pin_khz}" '$1 && $1 <= p && $1 > m {m = $1} END {if (m) print m}')"
     fi
     [[ -n "${e0}" && -n "${e1}" ]] && watts="$(awk "BEGIN{d=${e1}-${e0}; if(d>=0) printf \"%.1f\", d/1e6/${win}}")"
     local pl1w; pl1w="$(awk '{printf "%.1f", $1/1e6}' /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw 2>/dev/null || true)"
@@ -361,7 +424,7 @@ calibrate() {
         echo "  NOTE: tail power ${watts} W exceeds PL1 ${pl1w} W — still in PL2 boost, so the settled"
         echo "        clock is OPTIMISTIC. Re-run longer from idle (e.g. 'calibrate 90') for the true value."
     fi
-    [[ -n "${pin_khz}" ]] && echo "  suggested pin          : $(awk "BEGIN{printf \"%.2f GHz\", ${pin_khz}/1e6}") (settled x0.97 — the core-count-independent clock)"
+    [[ -n "${pin_khz}" ]] && echo "  suggested pin          : $(awk "BEGIN{printf \"%.2f GHz\", ${pin_khz}/1e6}") (settled x0.97$([[ -n "${levels}" ]] && echo ", down to a clock level the driver sets") — the core-count-independent clock)"
 
     if (( save )) && [[ -n "${pin_khz}" ]]; then
         {
@@ -380,6 +443,7 @@ calibrate() {
     if (( pin )) && [[ -n "${pin_khz}" ]]; then
         # restore the pre-calibration governor/ceiling first, so pin_apply records those as the originals
         [[ -n "${sv_turbo:-}" ]] && save_original intel_no_turbo "${sv_turbo}"   # calibrate turned turbo on; restore reverts it
+        [[ "${sv_smt}" == on ]] && save_original smt_control on                   # SMT stays off with the pin; restore turns it on
         [[ -n "${sv_max}" ]] && for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do echo "${sv_max}" > "${f}" 2>/dev/null || true; done
         [[ -n "${sv_gov}" ]] && for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo "${sv_gov}" > "${f}" 2>/dev/null || true; done
         pin_apply "${pin_khz}"
@@ -388,6 +452,7 @@ calibrate() {
         [[ -n "${sv_turbo:-}" ]] && echo "${sv_turbo}" > /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || true
         [[ -n "${sv_max}" ]] && for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do echo "${sv_max}" > "${f}" 2>/dev/null || true; done
         [[ -n "${sv_gov}" ]] && for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo "${sv_gov}" > "${f}" 2>/dev/null || true; done
+        [[ "${sv_smt}" == on ]] && echo on > "${SMT_CONTROL}"
         (( pin )) || echo "  (measure-only; frequency state restored. Re-run with --pin to lock it in.)"
     fi
     return 0
@@ -399,11 +464,89 @@ status() {
     echo "governor            : $(cat ${GOV_GLOB} 2>/dev/null | sort -u | paste -sd, -)"
     [[ -e /sys/devices/system/cpu/intel_pstate/no_turbo ]] && echo "intel no_turbo      : $(cat /sys/devices/system/cpu/intel_pstate/no_turbo)"
     [[ -e /sys/devices/system/cpu/cpufreq/boost ]]         && echo "cpufreq boost       : $(cat /sys/devices/system/cpu/cpufreq/boost)"
+    [[ -e "${SMT_CONTROL}" ]]                              && echo "smt                 : $(cat "${SMT_CONTROL}") ($(nproc) CPUs online)"
     command -v systemctl >/dev/null 2>&1 && echo "active timers       : $(for t in ${QUIET_TIMERS}; do systemctl is-active --quiet "${t}" && printf '%s ' "${t}"; done)"
     echo "scaling_max_freq    : $(freq_ceiling_khz) (hardware max $(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null))"
     if [[ -r "${CONF_FILE}" ]]; then echo "saved calibration   : PIN_KHZ=$(conf_value PIN_KHZ), calibrated $(conf_value CALIBRATED)"; else echo "saved calibration   : none (${CONF_FILE})"; fi
     if [[ -f "${STATE_FILE}" ]]; then echo "(profiling mode active — saved state: ${STATE_FILE})"; else echo "(not in profiling mode)"; fi
 }
+
+restore_all() {
+    echo "Restoring original values:"
+    smt_restore   # first, so the sibling CPUs are online when the frequency settings are put back
+    sysctl_restore kernel.perf_event_paranoid
+    sysctl_restore kernel.kptr_restrict
+    sysctl_restore kernel.nmi_watchdog
+    sysctl_restore kernel.numa_balancing
+    sysctl_restore kernel.randomize_va_space
+    governor_restore
+    turbo_restore
+    thp_restore
+    timers_restore
+    maxfreq_restore
+    rm -f "${STATE_FILE}"
+    echo "Restored. Removed ${STATE_FILE}."
+}
+
+verify() {   # [secs] [--clock GHz]
+    require_root verify
+    local secs=300 khz a
+    khz="$(conf_value PIN_KHZ)"
+    while (( $# )); do
+        case "$1" in
+            --clock) khz="$(awk "BEGIN{printf \"%d\", ${2:?--clock needs GHz, e.g. 4.6}*1e6}")"; shift 2 ;;
+            ''|*[!0-9]*) echo "Unknown argument: $1" >&2; exit 2 ;;
+            *) secs="$1"; shift ;;
+        esac
+    done
+    [[ "${khz}" =~ ^[0-9]+$ ]] || { echo "No clock to verify: pass --clock GHz, or save a calibration first." >&2; exit 1; }
+    [[ -f "${STATE_FILE}" ]] && { echo "Profiling mode is active (${STATE_FILE}); restore it before verifying." >&2; exit 1; }
+    local pin_ghz; pin_ghz="$(awk "BEGIN{printf \"%.2f\", ${khz}/1e6}")"
+    echo "Verifying the pin at ${pin_ghz} GHz:"
+    smt_apply
+    pin_apply "${khz}"
+    echo "All-core load on $(nproc) CPUs for ${secs}s:"
+    local log thr0 thr1; log="$(mktemp)"; thr0="$(sum_throttle)"
+    load_all_cores "${secs}"
+    progress "${secs}" "${log}" & local mon=$!
+    wait "${LOAD_PIDS[@]}" 2>/dev/null || true
+    kill "${mon}" 2>/dev/null || true; wait "${mon}" 2>/dev/null || true
+    thr1="$(sum_throttle)"
+
+    # the last minute (or the last half of a shorter run) decides
+    local from=$(( secs > 120 ? secs - 60 : secs / 2 )) verdict
+    verdict="$(awk -v from="${from}" -v pin="${pin_ghz}" -v thr=$(( thr1 - thr0 )) '
+        { t=$1+0; c=$2+0; g=$4+0; if (c>tmax) tmax=c; if (t>=from) { if (!n) tfirst=c; tlast=c; s+=g; n++ } }
+        END {
+            if (!n) { print "  no samples: the run was too short"; exit 1 }
+            mean=s/n; rise=tlast-tfirst
+            printf "  clock (from %ds)     : %.2f GHz mean, pin %.2f GHz\n", from, mean, pin
+            printf "  temperature           : %d C at the end, %+d C over the window, %d C peak\n", tlast, rise, tmax
+            printf "  thermal throttles     : +%d\n", thr
+            high = (mean > pin*1.02)
+            # temperature is reported, not judged: overheating shows as throttles or a clock below the pin
+            ok = (mean >= pin*0.98) && !high && (thr == 0)
+            if (high) print "  the clock runs above the pin: the CPU does not follow the limit its driver sets"
+            print (ok ? "  VERDICT: the pin holds" : "  VERDICT: the pin does NOT hold")
+            exit (ok ? 0 : 1)
+        }' "${log}")" && a=0 || a=$?
+    rm -f "${log}"
+    echo "---- verify ----"
+    echo "${verdict}"
+    restore_all
+    return "${a}"
+}
+
+# One state-changing command at a time: a calibrate or verify under way would otherwise have
+# its clock changed under it, and would put back a state that another command has since changed.
+# The lock is held until this process and everything it started (the load loops) have ended.
+case "${1:-status}" in
+    apply|restore|pin|calibrate|verify)
+        if [[ ${EUID} -eq 0 ]]; then
+            exec 8>"${LOCK_FILE}"
+            flock -n 8 || { echo "Another profiling-setup command is running (it holds ${LOCK_FILE}); try again when it has finished." >&2; exit 1; }
+        fi ;;
+esac
 
 case "${1:-status}" in
     apply)
@@ -414,6 +557,7 @@ case "${1:-status}" in
         sysctl_apply kernel.nmi_watchdog 0     # frees a PMU counter, less noise
         sysctl_apply kernel.numa_balancing 0   # skipped automatically on single-node boxes
         [[ -n "${ASLR_OFF:-}" ]] && sysctl_apply kernel.randomize_va_space 0   # opt-in: stable perfasm addresses (disables ASLR)
+        smt_apply
         governor_apply
         turbo_apply
         thp_apply
@@ -423,24 +567,13 @@ case "${1:-status}" in
     restore)
         require_root restore
         [[ -f "${STATE_FILE}" ]] || { echo "No saved state (${STATE_FILE}); nothing to restore."; exit 0; }
-        echo "Restoring original values:"
-        sysctl_restore kernel.perf_event_paranoid
-        sysctl_restore kernel.kptr_restrict
-        sysctl_restore kernel.nmi_watchdog
-        sysctl_restore kernel.numa_balancing
-        sysctl_restore kernel.randomize_va_space
-        governor_restore
-        turbo_restore
-        thp_restore
-        timers_restore
-        maxfreq_restore
-        rm -f "${STATE_FILE}"
-        echo "Restored. Removed ${STATE_FILE}."
+        restore_all
         ;;
     status)    status ;;
     check)     check ;;
     guard)     shift; guard "$@" ;;
     calibrate) shift; calibrate "$@" ;;
     pin)       pin ;;
-    *) echo "Usage: $0 {apply|restore|status|check|guard -- <cmd...>|calibrate [secs] [--pin] [--save]|pin}" >&2; exit 2 ;;
+    verify)    shift; verify "$@" ;;
+    *) echo "Usage: $0 {apply|restore|status|check|guard -- <cmd...>|calibrate [secs] [--pin] [--save]|pin|verify [secs] [--clock GHz]}" >&2; exit 2 ;;
 esac

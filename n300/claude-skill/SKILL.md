@@ -37,7 +37,7 @@ homelab box under `homelab/`.
 
 Installed on the box as `/usr/local/sbin/profiling-setup` (source:
 `cloud-boxes/ansible/roles/bench_host/files/profiling-setup`, deployed by
-`n300.yml`). Every session runs that one copy against one saved state, so run it
+`homelab.yml`). Every session runs that one copy against one saved state, so run it
 by name — never a copy from a repo checkout.
 
 - `profiling-setup status` — current clock, pin, saved calibration, profiling mode.
@@ -45,11 +45,13 @@ by name — never a copy from a repo checkout.
   90 s calibration needed. Add `sudo sysctl -w kernel.perf_event_paranoid=1` for
   perfasm.
 - `sudo profiling-setup guard -- <cmd>` — was the run throttled?
+- `sudo profiling-setup verify [secs]` — does the pin hold under all-core load (default 300 s)?
 - `sudo profiling-setup restore` — revert what `pin`/`apply`/`calibrate --pin` set.
 
 Changing the script means editing it in `cloud-boxes` and deploying with Ansible
-from the user's Mac; this container has no Ansible. Don't hot-patch
-`/usr/local/sbin` on the box.
+(`homelab/provision.md`); the container has no Ansible of its own, so either the user
+runs it from the Mac or a session installs `ansible-core` into a scratchpad venv. Don't
+hot-patch `/usr/local/sbin` on the box.
 
 ## Access
 

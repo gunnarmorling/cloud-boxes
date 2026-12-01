@@ -10,3 +10,24 @@
     src: profiling-setup
     dest: /usr/local/sbin/profiling-setup
     mode: "0755"
+
+# A box whose CPU ignores its frequency driver's limits gets kernel arguments that select
+# a driver it follows: bench_kernel_args on its line in hosts.homelab (ryzen-9950x:
+# amd_pstate=disable, see ryzen-9950x/README.md). grubby writes them for every installed
+# kernel and for the ones installed later; they take effect from the next boot.
+- name: Have the box's kernel arguments
+  become: true
+  shell: |
+    for a in {{ bench_kernel_args }}; do
+      grubby --info=DEFAULT | grep '^args=' | grep -qw -- "$a" && continue
+      grubby --update-kernel=ALL --args="{{ bench_kernel_args }}" && echo updated
+      exit
+    done
+  register: kernel_args
+  changed_when: "'updated' in kernel_args.stdout"
+  when: bench_kernel_args is defined
+
+- name: Say that the kernel arguments wait for a reboot
+  debug:
+    msg: "Reboot {{ inventory_hostname }} for its kernel arguments ({{ bench_kernel_args }}) to take effect."
+  when: kernel_args is changed

@@ -10,7 +10,9 @@
 #                             homelab-bootstrap.yml, to create `build`
 #
 # A box's purposes are the groups it is listed in, besides [homelab] (homelab.yml):
-#   [benchmarking]      bench tools and profiling-setup
+#   [benchmarking]      bench tools and profiling-setup. Per box, optional: bench_kernel_args
+#                       (kernel arguments, e.g. amd_pstate=disable for a CPU that ignores
+#                       amd-pstate's limits; homelab/benchmark.md)
 #   [hardwood_nightly]  Hardwood's nightly regression job; a child of benchmarking. Per box,
 #                       optional: hardwood_nightly_machine (its name in
 #                       hardwood-benchmark-results if not the box's name),
