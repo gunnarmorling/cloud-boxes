@@ -2,8 +2,11 @@
 # One-time bootstrap for a homelab box — the cloud-init equivalent.
 # On Hetzner, cloud-init creates the uniform `build` user at first boot; the local
 # boxes are installed by hand (homelab/install.md §5) with a personal admin user instead.
-# This play connects as that admin user and creates `build` so the rest of the tooling
-# (all hardcoded to /home/build) runs unchanged via homelab.yml.
+# This play connects as that admin user with the box's key, creates `build` so the rest
+# of the tooling (all hardcoded to /home/build) runs unchanged via homelab.yml, and turns
+# off SSH password login: a play that got this far logged in with the key, so turning
+# passwords off cannot lock you out. It also sets the host name and grows the root
+# volume to the whole disk.
 #
 # Run once per box:  ansible-playbook -i hosts.homelab homelab-bootstrap.yml -K --limit <box>
 # The -K prompts for the admin user's sudo password (Fedora's default wheel rule
@@ -35,3 +38,43 @@
       ansible.posix.authorized_key:
         user: build
         key: "{{ lookup('file', homelab_pubkey) }}"
+
+    # The installer's host name does not always survive the install.
+    - name: Set the host name to the box's inventory name
+      become_user: root
+      hostname:
+        name: "{{ inventory_hostname }}"
+        use: systemd
+
+    # A drop-in rather than an edit of sshd_config: sshd takes the first value it reads
+    # for a keyword and includes sshd_config.d/ before its own settings, so neither
+    # sshd_config nor a later drop-in can turn passwords back on. homelab.yml asserts it.
+    - name: Turn off SSH password login
+      become_user: root
+      copy:
+        dest: /etc/ssh/sshd_config.d/10-no-password.conf
+        content: "PasswordAuthentication no\n"
+        mode: "0600"
+      notify: Restart sshd
+
+    # Fedora Server caps the root volume well below the disk; give it the rest of the
+    # volume group (homelab/install.md, "Root volume"). It runs only while the group has
+    # free space, so a re-run changes nothing.
+    - name: Read the free space of the fedora volume group
+      become_user: root
+      command: vgs --noheadings --nosuffix --units b -o vg_free fedora
+      check_mode: false
+      changed_when: false
+      register: vg_free
+
+    - name: Grow root to the whole disk
+      become_user: root
+      command: lvextend -r -l +100%FREE fedora/root
+      when: vg_free.stdout | trim | int > 0
+
+  handlers:
+    - name: Restart sshd
+      become_user: root
+      systemd:
+        name: sshd
+        state: restarted

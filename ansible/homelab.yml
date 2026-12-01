@@ -23,7 +23,7 @@
 
   pre_tasks:
     # The homelab boxes are LAN-only boxes on port 22 (no cloud-init custom port/hardening
-    # like Hetzner), so we assert only what homelab/install.md §5 guarantees: password auth
+    # like Hetzner), so we assert only what homelab-bootstrap.yml sets: password auth
     # off. The full Hetzner check (custom port + PermitRootLogin no) lives in
     # playbook.yml and does not apply here.
     - name: Read effective sshd configuration
@@ -37,7 +37,7 @@
       assert:
         that:
           - "'passwordauthentication no' in (sshd_effective.stdout | lower)"
-        fail_msg: "Password auth still enabled on {{ inventory_hostname }} — re-check homelab/install.md §5."
+        fail_msg: "Password auth still enabled on {{ inventory_hostname }} — run homelab-bootstrap.yml for it."
         success_msg: "SSH password auth disabled."
 
     # Fedora 44 and later default to dnf5; Ansible's dnf module needs the python3-libdnf5
