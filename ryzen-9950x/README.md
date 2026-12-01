@@ -33,3 +33,39 @@ page numbers below refer to it.
   the WiFi card; `lsblk` the NVMe (931.5 GiB).
 - Fedora's automatic partitioning gives root 15 GiB of the 928.9 GiB LVM partition;
   the bootstrap playbook grows it ([install.md](../homelab/install.md#root-volume)).
+
+## Firmware
+
+Version 1804 (2026-09-15). Changed from the defaults: AC power loss restores power
+(Always On), ErP Ready disabled, so the box comes back on after an outage. Left at
+their defaults: EXPO off, so the memory runs at 5600 MT/s rather than the kit's
+6000; PBO Auto; SMT on.
+
+## Clock
+
+The kernel runs with `amd_pstate=disable` (`bench_kernel_args` in the inventory), so
+the frequency driver is `acpi-cpufreq`. The CPU ignores the limits of the default
+driver, `amd-pstate` in active mode: with the cap at 3.0 GHz, the driver wrote the
+matching request (`max_perf=87` in `MSR_AMD_CPPC_REQ`) and a single thread still ran
+at 5.54 GHz; turning boost off did not lower it either. With `acpi-cpufreq`, turning
+boost off holds every core at the 4.30 GHz base clock. Its fixed clock levels are
+4.30 and 3.00 GHz, with boost above them up to 5.75 GHz.
+
+Boot defaults: governor `schedutil`, boost on (a single thread runs at 5.5 GHz), SMT
+on with 32 CPUs online. `profiling-setup pin` turns SMT off and, with the pin at the
+base clock, boost off.
+
+### Calibrated clock
+
+The 9950X holds its all-core clock at its 200 W package power limit, without
+thermal throttling under the Dark Rock Pro 6. `acpi-cpufreq` can set no clock
+between its levels, so the pin is the base clock, with boost off:
+
+| | |
+| --- | --- |
+| Settled all-core clock | 4.78 GHz (16 cores, SMT off, boost on, 10 s tail); 86 °C (Tctl), 200.3 W |
+| **Pin** | **4.30 GHz**, boost off, governor `performance` |
+| Verified | 120 s all-core at the pin: 4.30 GHz, 70–75 °C, 0 thermal throttles |
+| Measured | 2026-12-01, idle box, `calibrate 90`, `verify 120` |
+
+Update this table after re-calibrating ([benchmark.md](../homelab/benchmark.md#calibrated-clock)).

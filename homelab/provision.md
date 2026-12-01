@@ -65,7 +65,7 @@ and its name in hardwood-benchmark-results.
 
    | Group | Roles | Installs |
    | --- | --- | --- |
-   | `benchmarking` | `bench_tools`, `bench_host` | `perf` (JMH perf* profilers), `kernel-tools` (cpupower + turbostat), `stress-ng`, `capstone-devel` (for hsdis, §2), and `/usr/local/sbin/profiling-setup` ([benchmark.md](benchmark.md)) |
+   | `benchmarking` | `bench_tools`, `bench_host` | `perf` (JMH perf* profilers), `kernel-tools` (cpupower + turbostat), `stress-ng`, `capstone-devel` (for hsdis, §2), and `/usr/local/sbin/profiling-setup` ([benchmark.md](benchmark.md)); the box's `bench_kernel_args`, from its next boot |
    | `hardwood_nightly` (implies `benchmarking`) | `hardwood_nightly` | the timer of Hardwood's nightly regression run under the box's name ([benchmark.md](benchmark.md#nightly-regression-run)) |
    | `docker` | `docker` | Docker. Not for a box in `benchmarking`: its always-on daemon works against the quiet measurement environment a benchmarking box needs, and the playbook fails on a box in both. |
 
