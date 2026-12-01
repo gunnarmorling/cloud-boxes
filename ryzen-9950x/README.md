@@ -32,7 +32,7 @@ page numbers below refer to it.
   threads per core and `avx512f`; `ip -br link` the 2.5GbE NIC (RTL8125, `eno1`) and
   the WiFi card; `lsblk` the NVMe (931.5 GiB).
 - Fedora's automatic partitioning gives root 15 GiB of the 928.9 GiB LVM partition;
-  the bootstrap playbook grows it ([install.md](../homelab/install.md#root-volume)).
+  the bootstrap playbook grows it ([02_provision.md](../homelab/02_provision.md) §1).
 
 ## Firmware
 
@@ -68,4 +68,11 @@ between its levels, so the pin is the base clock, with boost off:
 | Verified | 120 s all-core at the pin: 4.30 GHz, 70–75 °C, 0 thermal throttles |
 | Measured | 2026-12-01, idle box, `calibrate 90`, `verify 120` |
 
-Update this table after re-calibrating ([benchmark.md](../homelab/benchmark.md#calibrated-clock)).
+Update this table after calibrating or verifying again ([03_benchmark.md](../homelab/03_benchmark.md#calibrated-clock)).
+
+## Nightly regression run
+
+Runs on all 16 cores under the pin, as machine `ryzen-9950x`. Confining it to one
+chiplet (CPUs 8–15 offline) was measured against that on 2026-12-01 and spread more:
+median fork spread 0.93 % against 0.65 % over the multi-threaded readers' contenders
+(`flat`, `narrow`, `nested-columns`), which also ran up to 20 % slower on 8 cores.

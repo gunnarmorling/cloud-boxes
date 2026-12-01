@@ -1,7 +1,7 @@
 ---
 # One-time bootstrap for a homelab box — the cloud-init equivalent.
 # On Hetzner, cloud-init creates the uniform `build` user at first boot; the local
-# boxes are installed by hand (homelab/install.md §5) with a personal admin user instead.
+# boxes are installed by hand (homelab/01_install.md §5) with a personal admin user instead.
 # This play connects as that admin user with the box's key, creates `build` so the rest
 # of the tooling (all hardcoded to /home/build) runs unchanged via homelab.yml, and turns
 # off SSH password login: a play that got this far logged in with the key, so turning
@@ -58,7 +58,7 @@
       notify: Restart sshd
 
     # Fedora Server caps the root volume well below the disk; give it the rest of the
-    # volume group (homelab/install.md, "Root volume"). It runs only while the group has
+    # volume group (homelab/01_install.md, "Root volume"). It runs only while the group has
     # free space, so a re-run changes nothing.
     - name: Read the free space of the fedora volume group
       become_user: root
