@@ -115,7 +115,8 @@ install.
 Fedora Server has no live desktop, but Anaconda runs a full Linux underneath. At
 the Anaconda welcome screen, switch to a text console with **Ctrl+Alt+F2** (the
 SSD is still untouched at this point). Switch back to the installer GUI later
-with **Ctrl+Alt+F6** (try F1 if F6 doesn't land).
+with **Ctrl+Alt+F6** (try F1 if F6 doesn't land). The console starts with a US
+keyboard layout; `loadkeys de` switches it to German.
 
 ### Back up the embedded Windows license
 
@@ -136,9 +137,10 @@ auto-activates from this table; key entry not required.)
 ### Hardware sanity
 
 ```bash
+ls /sys/firmware/efi > /dev/null && echo UEFI || echo LEGACY   # UEFI, else fix CSM in §3
 lscpu                  # the CPU, core count and ISA extensions the box's spec lists
-ip link                # the wired NIC is seen
-lsblk                  # the NVMe target
+ip -br link            # the wired NIC, and the WiFi card (wl…) if the box has one
+lsblk -d -o NAME,SIZE,MODEL   # the NVMe target
 ```
 
 Then **Ctrl+Alt+F6** back to Anaconda.
@@ -151,11 +153,22 @@ Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
 
 - **Installation Destination** → select the NVMe, reclaim/delete the preinstalled
   OS's partitions and keep automatic partitioning. Fedora Server lays out LVM with
-  an XFS root volume capped well below the disk size; the rest stays unallocated in the `fedora` volume group until you
-  grow root after the first boot (below).
-- **Network & Hostname** → toggle the wired NIC **On**, enable "Connect
-  automatically," set a hostname. Doing this here means the box is on the network
-  the instant it reboots — essential for a headless install.
+  an XFS root volume capped well below the disk size; the rest stays unallocated in
+  the `fedora` volume group until the bootstrap playbook grows root ([below](#root-volume)).
+- **Keyboard** → add the layout of your keyboard, so the installed system's console
+  matches its keys.
+- **Network & Hostname** → toggle the wired NIC **On** and enable "Connect
+  automatically". Doing this here means the box is on the network the instant it
+  reboots — essential for a headless install. The host name set here may not survive
+  the install; the bootstrap playbook sets it to the box's inventory name.
+- **WiFi** (a box without a cable) → connect in the same spoke; the installed system
+  keeps the connection. On a board with a separate WiFi antenna, screw it on first:
+  without it the card sees networks only intermittently, at single-digit signal,
+  and fails to connect. A scan takes several seconds, so `nmcli device wifi list`
+  right after `nmcli device wifi rescan` shows nothing.
+- Whichever way the box connects, reserve its address in the router. Fedora gives a
+  WiFi connection a generated MAC address per network, not the card's, so pick the
+  device by name there.
 - **Root Account / User Creation** → create your admin user ("Make this user
   administrator"); optionally lock root.
 - **Software Selection** → the "Fedora Server" default is already lean; choose
@@ -165,20 +178,15 @@ Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
 
 Fedora Server boots to `multi-user.target` with **sshd enabled out of the box**
 (and Cockpit on `:9090` if you want a web UI), so there's no desktop to strip.
-Drop in a dedicated SSH key from your Mac and lock down login.
+Drop in a dedicated SSH key from your Mac; the bootstrap playbook locks down login.
 
-### Grow root to the whole disk
+### Root volume
 
-Benchmark data and scratch outgrow the capped root volume. Give it all free
-space in the volume group; `-r` grows the XFS filesystem with it, online:
-
-```bash
-sudo lvextend -r -l +100%FREE fedora/root
-df -h /                # ≈ 474G
-```
-
-XFS cannot shrink, so this is one-way: carving out a separate volume later
-means reinstalling.
+Fedora Server caps the root volume well below the disk size and leaves the rest
+unallocated in the `fedora` volume group. The bootstrap playbook
+([provision.md](provision.md) §1) grows root over all of it, since benchmark data
+and scratch outgrow the capped size. XFS cannot shrink, so that is one-way: a box
+that needs a separate volume gets it carved out before the bootstrap.
 
 ### Create a dedicated key (on the Mac)
 
@@ -206,20 +214,16 @@ Host <box>
 EOF
 ```
 
-### Install the key and harden (order matters)
+### Install the key
 
 ```bash
-# 1. copy the PUBLIC key to the box — this still uses your password, once
+# 1. copy the PUBLIC key to the box — this uses your password, once
 ssh-copy-id -i ~/.ssh/<box>.pub admin@192.168.1.50
 
-# 2. confirm key login works BEFORE disabling passwords
+# 2. confirm key login works
 ssh <box> true && echo "key login OK"
-
-# 3. only then, on the box, turn off password auth
-sudo sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
-sudo systemctl restart sshd
 ```
 
-Do step 2 before step 3 — if the key login fails and you've already disabled
-passwords, you're locked out and back to a monitor. Run headless from here on,
-straight to [provisioning](provision.md).
+Password login stays on until the bootstrap playbook ([provision.md](provision.md) §1)
+turns it off, which it does only after logging in with the key. Run headless from here
+on, straight to [provisioning](provision.md).

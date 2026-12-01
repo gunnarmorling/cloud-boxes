@@ -15,8 +15,8 @@ untouched):
 
 - it has a **personal admin user** from the installer ([install.md](install.md) §5), not `build`;
 - it stays on **port 22** (LAN-only behind your router), not a custom port;
-- [install.md](install.md) §5 only disabled password auth, so the full Hetzner SSH-hardening assertion
-  does not apply;
+- its SSH hardening is password login off (set by the bootstrap playbook, step 2), so the
+  full Hetzner SSH-hardening assertion does not apply;
 - **its purposes are inventory groups**: every box gets the base role, and the
   groups it is listed in add the rest (§1 step 3).
 
@@ -39,7 +39,8 @@ and its name in hardwood-benchmark-results.
 
 2. **Bootstrap the `build` user** (the cloud-init equivalent — once per box). This
    connects as your admin user and creates the uniform `build` user with the
-   box's key and passwordless sudo:
+   box's key and passwordless sudo, turns off SSH password login, sets the host name
+   to the box's name, and grows the root volume to the whole disk ([install.md](install.md#root-volume)):
 
    ```bash
    cd ansible
