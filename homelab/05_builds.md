@@ -20,7 +20,7 @@ whose socket starts on first use, the clone `~/projects/hardwood` and
 ```bash
 builds-skill/scripts/push-tree build@<box> <key> <name>   # the working tree, as a commit, to branch <name>
 ssh <box> hw-build start <name> verify           # Maven's arguments; prints the build's log
-ssh <box> hw-build follow <log>                  # modules, test totals and errors as they come; ends with the build
+ssh <box> hw-build follow <log>                  # a line per built module, errors; ends with the build
 ssh <box> hw-build wait <log>                    # waits up to 30 s; "EXIT <status> <seconds>s" once done
 ```
 
@@ -37,15 +37,16 @@ with the build's unit. A build
 ends after 300 s with status 124. The log is
 `~/scratch/builds/hw-build-<name>-<date>-<time>.log`.
 
-Integration tests reach s3proxy through Testcontainers on rootless Podman
-(`DOCKER_HOST` is Podman's socket, Ryuk is off). `build`'s containers run without SELinux
+Integration tests reach s3proxy through Testcontainers on rootless Podman:
+`~/.testcontainers.properties` points Testcontainers at Podman's socket, for every build as
+`build`, also one started by hand. `build`'s containers run without SELinux
 labels (`~/.config/containers/containers.conf`), so the s3proxy container can read the
-data directory Testcontainers bind-mounts into it. At its end a build removes the
-containers Testcontainers left behind.
+data directory Testcontainers bind-mounts into it. Ryuk, Testcontainers' reaper container,
+removes a test JVM's containers about 10 s after the JVM has ended.
 
 ## The nightly job
 
 A JVM on the box at 03:00 makes the nightly job skip the night, and one during the night
 voids it; an s3proxy container is such a JVM. `hw-build start` therefore refuses while the
 nightly job holds its lock, within 20 minutes of the timer's next start, and while
-`profiling-setup` holds a pin or `apply`; every build removes its containers when it ends.
+`profiling-setup` holds a pin or `apply`.

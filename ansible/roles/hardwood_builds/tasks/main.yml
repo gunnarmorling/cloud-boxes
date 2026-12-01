@@ -30,6 +30,14 @@
       label = false
     mode: "0644"
 
+# Every build as build, hw-build's and one started by hand, finds Podman this way.
+- name: Have Testcontainers use build's Podman
+  copy:
+    dest: /home/{{ user }}/.testcontainers.properties
+    content: |
+      docker.host=unix:///run/user/{{ ansible_facts.user_uid }}/podman/podman.sock
+    mode: "0644"
+
 - name: Have Podman's socket for build, started on first use
   systemd:
     name: podman.socket
