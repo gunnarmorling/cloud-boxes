@@ -40,7 +40,7 @@
         fail_msg: "Password auth still enabled on {{ inventory_hostname }} — re-check homelab/install.md §5."
         success_msg: "SSH password auth disabled."
 
-    # Fedora 44 defaults to dnf5; Ansible's dnf module needs the python3-libdnf5
+    # Fedora 44 and later default to dnf5; Ansible's dnf module needs the python3-libdnf5
     # bindings, which a minimal Server install omits. Install them with the
     # command module (which doesn't need them) before the base role's dnf tasks
     # run. Idempotent via the rpm -q guard. (Hetzner's older, dnf4-era Fedora

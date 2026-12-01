@@ -12,10 +12,9 @@ checks are in its page (the N300's in [n300/README.md](../n300/README.md)). Next
 
 ## 0. Version note
 
-Fedora 44 is current (released 2026-04-28). The download page may serve it
-tagged BETA for a while — prefer the GA build, and if the filenames below 404,
+Fedora 45 is current (released 2026-11-03). If the filenames below 404,
 copy the current ones from <https://fedoraproject.org/server/download/>.
-Replace `44-1.7` with the current point release throughout.
+Replace `45-1.4` with the current point release throughout.
 
 ---
 
@@ -26,23 +25,23 @@ installer (no desktop). The DVD is self-contained; prefer it over the netinstall
 unless you want the leaner base and have wired ethernet during install.
 
 ```bash
-BASE=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Server/x86_64/iso
-curl -LO $BASE/Fedora-Server-dvd-x86_64-44-1.7.iso
+BASE=https://download.fedoraproject.org/pub/fedora/linux/releases/45/Server/x86_64/iso
+curl -LO $BASE/Fedora-Server-dvd-x86_64-45-1.4.iso
 # leaner alternative (pulls packages over the network during install):
-# curl -LO $BASE/Fedora-Server-netinst-x86_64-44-1.7.iso
+# curl -LO $BASE/Fedora-Server-netinst-x86_64-45-1.4.iso
 curl -LO https://fedoraproject.org/fedora.gpg
-curl -LO $BASE/Fedora-Server-44-1.7-x86_64-CHECKSUM
+curl -LO $BASE/Fedora-Server-45-1.4-x86_64-CHECKSUM
 
 gpg --import fedora.gpg
-gpg --verify-files Fedora-Server-44-1.7-x86_64-CHECKSUM   # checksum file is authentic
+gpg --verify-files Fedora-Server-45-1.4-x86_64-CHECKSUM   # checksum file is authentic
 
 # verify ONLY the image you downloaded — the CHECKSUM file lists every Server
 # image, so a plain `shasum -c` tries (and fails) to open the ones you don't have
-grep 'Fedora-Server-dvd-x86_64-44-1.7.iso' Fedora-Server-44-1.7-x86_64-CHECKSUM \
+grep 'Fedora-Server-dvd-x86_64-45-1.4.iso' Fedora-Server-45-1.4-x86_64-CHECKSUM \
   | shasum -a 256 -c                                      # Linux: sha256sum -c
 ```
 
-Expect a single `Fedora-Server-dvd-x86_64-44-1.7.iso: OK`. (Feeding the whole
+Expect a single `Fedora-Server-dvd-x86_64-45-1.4.iso: OK`. (Feeding the whole
 CHECKSUM to `shasum -c` instead also works, but prints harmless "No such file"
 errors for the other images and PGP-armor "improperly formatted" warnings —
 the `grep` form avoids both.)
@@ -59,7 +58,7 @@ Raw write to the whole device. **Destroys the stick. Triple-check the node.**
 ```bash
 diskutil list                          # find the stick, e.g. /dev/disk4
 diskutil unmountDisk /dev/disk4
-sudo dd if=Fedora-Server-dvd-x86_64-44-1.7.iso of=/dev/rdisk4 bs=4m   # rdisk = raw = fast
+sudo dd if=Fedora-Server-dvd-x86_64-45-1.4.iso of=/dev/rdisk4 bs=4m   # rdisk = raw = fast
 diskutil eject /dev/disk4
 ```
 
@@ -68,7 +67,7 @@ diskutil eject /dev/disk4
 Linux variant:
 ```bash
 lsblk
-sudo dd if=Fedora-Server-dvd-x86_64-44-1.7.iso of=/dev/sdX bs=4M \
+sudo dd if=Fedora-Server-dvd-x86_64-45-1.4.iso of=/dev/sdX bs=4M \
         status=progress oflag=direct conv=fsync ; sync
 ```
 
@@ -76,38 +75,34 @@ sudo dd if=Fedora-Server-dvd-x86_64-44-1.7.iso of=/dev/sdX bs=4M \
 
 ## 3. Boot the stick (BIOS + first boot; monitor + keyboard attached)
 
-A mini PC has no BMC/IPMI, so this one session needs a screen. Two goals: make the
-firmware boot the USB instead of the preinstalled OS, and set the persistent settings while
-you're in there.
+A box without BMC/IPMI needs a screen for this one session. Two goals: make the
+firmware boot the stick, and set the persistent settings while you're in there.
 
 ### Get into the firmware
 
-Power on and **tap the key repeatedly the instant the logo appears**, before
-the preinstalled OS's bootloader grabs control:
-
-- One-time boot menu: usually **F7**, **F11**, or **Esc** (sometimes F12).
-- BIOS setup: usually **Del** — more reliable; start here if the boot-menu key is a guess.
-
-The window is short; miss it and you fall through into the preinstalled OS.
+Plug in the stick, power on, and **tap Del repeatedly** from the moment the screen
+lights up until firmware setup opens. A box whose setup key is not Del names it on
+its page. Missing the window boots whatever is on the disk, or nothing on an empty
+one: power off and try again.
 
 ### Settings to set in setup
 
-- **Boot order:** move the **USB device above the preinstalled OS's entry** (on a
-  box that ships with Windows, "Windows Boot Manager"; or temporarily disable that
-  entry). Boots the stick with no timing game. Restore it after install.
-- **Fast Boot → Disabled** — otherwise it can skip USB enumeration and jump
-  straight into the preinstalled OS.
+- **Boot order:** make the **UEFI** USB entry the first boot option, above the disk
+  and any preinstalled OS's entry (on a box that ships with Windows, "Windows Boot
+  Manager"). Restore it after install.
+- **Fast Boot → Disabled** — otherwise it can skip USB enumeration and boot the
+  disk.
 - **Secure Boot:** Fedora is signed and normally boots with it on; turn it off
   only if the stick is ignored or errors.
-- Pick the **UEFI** USB entry, not a legacy/CSM one, so the install matches the
-  firmware mode.
+- **CSM / legacy boot → Disabled**, so the stick boots in UEFI mode and the install
+  matches it.
 - **Restore on AC Power Loss → Power On** — set it now while you're here, so the
   headless box self-recovers after an outage.
 - (Optional) **UEFI PXE / network boot** if you ever want unattended re-imaging.
 
 ### First boot from the stick
 
-Save & exit. At Fedora's GRUB menu take the default — **"Install Fedora
+Save & exit; the box boots the stick. At Fedora's GRUB menu take the default — **"Install Fedora
 Server"** — which drops you straight into the **Anaconda installer** (no desktop,
 no "Try Fedora" step). Let it reach the Anaconda welcome screen, then do the
 pre-flight checks below from the installer console *before* committing the

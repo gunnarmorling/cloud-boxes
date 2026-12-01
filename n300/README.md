@@ -15,7 +15,7 @@ box (see the repo [README](../README.md#using-the-homelab-boxes)).
 
 ## Install notes
 
-- Firmware: boot menu **F7**, **F11** or **Esc**; setup **Del**. The box ships with
+- Firmware setup: **Del**. The box ships with
   Windows, so the USB stick goes above "Windows Boot Manager".
 - WoL and RTC wake are supported, so it can be woken remotely once headless.
 - It carries an embedded Windows OEM license in the MSDM table
