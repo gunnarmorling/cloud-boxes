@@ -22,6 +22,8 @@ box (see the repo [README](../README.md#using-the-homelab-boxes)).
   ([install.md](../homelab/install.md) §4).
 - Hardware check from the installer console: `lscpu` shows the N300, 8 cores, AVX2
   and no AVX-512; `ip link` the 2.5GbE NIC (RTL8125); `lsblk` the NVMe (477 GiB).
+- Fedora's automatic partitioning gives root 115 GiB of the 477 GiB; grow it
+  ([install.md](../homelab/install.md#grow-root-to-the-whole-disk)).
 
 ## Clock
 

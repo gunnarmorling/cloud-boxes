@@ -77,7 +77,7 @@ sudo fwupdmgr refresh && sudo fwupdmgr get-updates
 sudo fwupdmgr update
 ```
 
-A BIOS update can change the power limit (PL1), which invalidates the calibrated
+A BIOS update can change the power limit (PL1 on Intel), which invalidates the calibrated
 clock pin; re-run the calibration afterwards ([benchmark.md](benchmark.md)).
 
 ## Fedora release upgrades
