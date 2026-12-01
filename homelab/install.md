@@ -92,17 +92,17 @@ The window is short; miss it and you fall through into the preinstalled OS.
 
 ### Settings to set in setup
 
-- **Boot order:** move the **USB device above "Windows Boot Manager"** (or
-  temporarily disable Windows Boot Manager). Boots the stick with no timing game.
-  Restore it after install.
+- **Boot order:** move the **USB device above the preinstalled OS's entry** (on a
+  box that ships with Windows, "Windows Boot Manager"; or temporarily disable that
+  entry). Boots the stick with no timing game. Restore it after install.
 - **Fast Boot → Disabled** — otherwise it can skip USB enumeration and jump
-  straight into Windows.
+  straight into the preinstalled OS.
 - **Secure Boot:** Fedora is signed and normally boots with it on; turn it off
   only if the stick is ignored or errors.
 - Pick the **UEFI** USB entry, not a legacy/CSM one, so the install matches the
   firmware mode.
 - **Restore on AC Power Loss → Power On** — set it now while you're here, so the
-  basement box self-recovers after an outage.
+  headless box self-recovers after an outage.
 - (Optional) **UEFI PXE / network boot** if you ever want unattended re-imaging.
 
 ### First boot from the stick
@@ -154,10 +154,9 @@ Then **Ctrl+Alt+F6** back to Anaconda.
 
 Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
 
-- **Installation Destination** → select the NVMe, reclaim/delete the Windows
-  partitions and keep automatic partitioning. Fedora Server lays out LVM with
-  an XFS root volume capped well below the disk size (115 GiB of 477 GiB on
-  the N300); the rest stays unallocated in the `fedora` volume group until you
+- **Installation Destination** → select the NVMe, reclaim/delete the preinstalled
+  OS's partitions and keep automatic partitioning. Fedora Server lays out LVM with
+  an XFS root volume capped well below the disk size; the rest stays unallocated in the `fedora` volume group until you
   grow root after the first boot (below).
 - **Network & Hostname** → toggle the wired NIC **On**, enable "Connect
   automatically," set a hostname. Doing this here means the box is on the network
