@@ -8,7 +8,10 @@ release upgrade ([maintain.md](maintain.md)) or to deploy a changed role.
 
 ## 1. Ansible
 
-Run from the repo (on the Mac). The box was installed by hand rather than from
+Run from the repo (on the Mac), with ansible-core 2.22 or later (Homebrew's
+`ansible` 15): Fedora 45's Python 3.15 runs no module of an older ansible-core,
+which fails on the first task with `module 'dataclasses' has no attribute
+'_is_type'`. The box was installed by hand rather than from
 cloud-init, so it differs from a Hetzner/AWS box in a few ways and gets its own
 inventory and playbooks, shared by every box installed this way (the Hetzner flow is
 untouched):
