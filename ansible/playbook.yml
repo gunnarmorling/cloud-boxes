@@ -12,6 +12,7 @@
     - name: Read effective sshd configuration
       become: true
       command: /usr/sbin/sshd -T
+      check_mode: false   # read-only; runs under --check too, or the assertion sees no output
       changed_when: false
       register: sshd_effective
 
