@@ -16,6 +16,7 @@ base tooling; the inventory groups it is listed in give it its purposes
 | Box | Purposes | Page |
 | --- | --- | --- |
 | `n300` | `benchmarking`, `hardwood_nightly` | [n300/README.md](../n300/README.md) |
+| `ryzen-9950x` | `benchmarking` | [ryzen-9950x/README.md](../ryzen-9950x/README.md) |
 
 ## Adding a box
 

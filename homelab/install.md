@@ -102,9 +102,10 @@ one: power off and try again.
 
 ### First boot from the stick
 
-Save & exit; the box boots the stick. At Fedora's GRUB menu take the default — **"Install Fedora
-Server"** — which drops you straight into the **Anaconda installer** (no desktop,
-no "Try Fedora" step). Let it reach the Anaconda welcome screen, then do the
+Save & exit; the box boots the stick. At Fedora's GRUB menu choose **"Install
+Fedora 45"**; the default, "Test this media & install", repeats what the checksum
+verification in §1 already did. It drops you straight into the **Anaconda
+installer** (no desktop, no "Try Fedora" step). Let it reach the Anaconda welcome screen, then do the
 pre-flight checks below from the installer console *before* committing the
 install.
 
