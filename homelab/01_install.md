@@ -4,9 +4,9 @@ One-time manual install of Fedora Server on a homelab box, from ISO download to 
 SSH. Needs a monitor and keyboard attached for §3–§5; everything after runs
 headless. Host machine for the prep steps: macOS (Linux variants noted where they
 differ). The examples call the box `<box>`, the name it gets in the inventory
-([provision.md](provision.md)); a box's own firmware keys, settings and hardware
+([02_provision.md](02_provision.md)); a box's own firmware keys, settings and hardware
 checks are in its page (the N300's in [n300/README.md](../n300/README.md)). Next:
-[provisioning](provision.md).
+[provisioning](02_provision.md).
 
 ---
 
@@ -89,15 +89,16 @@ one: power off and try again.
 
 - **Boot order:** make the **UEFI** USB entry the first boot option, above the disk
   and any preinstalled OS's entry (on a box that ships with Windows, "Windows Boot
-  Manager"). Restore it after install.
+  Manager").
 - **Fast Boot → Disabled** — otherwise it can skip USB enumeration and boot the
   disk.
 - **Secure Boot:** Fedora is signed and normally boots with it on; turn it off
   only if the stick is ignored or errors.
 - **CSM / legacy boot → Disabled**, so the stick boots in UEFI mode and the install
   matches it.
-- **Restore on AC Power Loss → Power On** — set it now while you're here, so the
-  headless box self-recovers after an outage.
+- **Restore on AC Power Loss → Power On** — so the headless box comes back after an
+  outage. Where the board has **ErP Ready**, disable it too: ErP cuts standby power,
+  and the box then stays off.
 - (Optional) **UEFI PXE / network boot** if you ever want unattended re-imaging.
 
 ### First boot from the stick
@@ -153,23 +154,17 @@ Then **Ctrl+Alt+F6** back to Anaconda.
 Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
 
 - **Installation Destination** → select the NVMe, reclaim/delete the preinstalled
-  OS's partitions and keep automatic partitioning. Fedora Server lays out LVM with
-  an XFS root volume capped well below the disk size; the rest stays unallocated in
-  the `fedora` volume group until the bootstrap playbook grows root ([below](#root-volume)).
+  OS's partitions and keep automatic partitioning. Fedora Server caps the XFS root
+  volume well below the disk size and leaves the rest of the `fedora` volume group
+  free; the bootstrap playbook grows root over it ([02_provision.md](02_provision.md) §1).
+  XFS cannot shrink, so a separate volume has to be carved out before the bootstrap.
 - **Keyboard** → add the layout of your keyboard, so the installed system's console
   matches its keys.
-- **Network & Hostname** → toggle the wired NIC **On** and enable "Connect
-  automatically". Doing this here means the box is on the network the instant it
-  reboots — essential for a headless install. The host name set here may not survive
-  the install; the bootstrap playbook sets it to the box's inventory name.
-- **WiFi** (a box without a cable) → connect in the same spoke; the installed system
-  keeps the connection. On a board with a separate WiFi antenna, screw it on first:
-  without it the card sees networks only intermittently, at single-digit signal,
-  and fails to connect. A scan takes several seconds, so `nmcli device wifi list`
-  right after `nmcli device wifi rescan` shows nothing.
-- Whichever way the box connects, reserve its address in the router. Fedora gives a
-  WiFi connection a generated MAC address per network, not the card's, so pick the
-  device by name there.
+- **Network & Hostname** → toggle the wired NIC (or WiFi) **On** and enable "Connect
+  automatically", so the box is on the network the instant it reboots, and reserve
+  its address in the router. On a board with a separate WiFi antenna, attach it
+  first. The host name set here may not survive the install; the bootstrap playbook
+  sets it to the box's inventory name.
 - **Root Account / User Creation** → create your admin user ("Make this user
   administrator"); optionally lock root.
 - **Software Selection** → the "Fedora Server" default is already lean; choose
@@ -178,18 +173,11 @@ Back in Anaconda (Ctrl+Alt+F6), work through the spokes:
   (NVMe first) if you changed it in §3.
 
 Fedora Server boots to `multi-user.target` with **sshd enabled out of the box**
-(and Cockpit on `:9090` if you want a web UI), so there's no desktop to strip.
-Drop in a dedicated SSH key from your Mac; the bootstrap playbook locks down login.
+(and Cockpit on `:9090` if you want a web UI).
 
-### Root volume
+---
 
-Fedora Server caps the root volume well below the disk size and leaves the rest
-unallocated in the `fedora` volume group. The bootstrap playbook
-([provision.md](provision.md) §1) grows root over all of it, since benchmark data
-and scratch outgrow the capped size. XFS cannot shrink, so that is one-way: a box
-that needs a separate volume gets it carved out before the bootstrap.
-
-### Create a dedicated key (on the Mac)
+## 6. SSH key (on the Mac)
 
 A key per box keeps it isolated from your other hosts and easy to
 revoke.
@@ -215,7 +203,7 @@ Host <box>
 EOF
 ```
 
-### Install the key
+Install it and check it:
 
 ```bash
 # 1. copy the PUBLIC key to the box — this uses your password, once
@@ -225,6 +213,6 @@ ssh-copy-id -i ~/.ssh/<box>.pub admin@192.168.1.50
 ssh <box> true && echo "key login OK"
 ```
 
-Password login stays on until the bootstrap playbook ([provision.md](provision.md) §1)
+Password login stays on until the bootstrap playbook ([02_provision.md](02_provision.md) §1)
 turns it off, which it does only after logging in with the key. Run headless from here
-on, straight to [provisioning](provision.md).
+on, straight to [provisioning](02_provision.md).

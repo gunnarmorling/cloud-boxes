@@ -1,33 +1,24 @@
 # Homelab box — Provisioning
 
-Brings a freshly installed box ([install.md](install.md)) to its working state with
+Brings a freshly installed box ([01_install.md](01_install.md)) to its working state with
 the repo's Ansible setup, and adds hsdis. Idempotent: re-run it after a Fedora
-release upgrade ([maintain.md](maintain.md)) or to deploy a changed role.
+release upgrade ([04_maintain.md](04_maintain.md)) or to deploy a changed role.
 
 ---
 
 ## 1. Ansible
 
-Run from the repo (on the Mac), with ansible-core 2.22 or later (Homebrew's
-`ansible` 15): Fedora 45's Python 3.15 runs no module of an older ansible-core,
-which fails on the first task with `module 'dataclasses' has no attribute
-'_is_type'`. The box was installed by hand rather than from
-cloud-init, so it differs from a Hetzner/AWS box in a few ways and gets its own
-inventory and playbooks, shared by every box installed this way (the Hetzner flow is
-untouched):
+Run from the repo on the Mac, with ansible-core 2.22 or later (Homebrew's `ansible`
+15): an older one runs no module on Fedora 45's Python 3.15 and fails on the first
+task with `module 'dataclasses' has no attribute '_is_type'`.
 
-- it has a **personal admin user** from the installer ([install.md](install.md) §5), not `build`;
-- it stays on **port 22** (LAN-only behind your router), not a custom port;
-- its SSH hardening is password login off (set by the bootstrap playbook, step 2), so the
-  full Hetzner SSH-hardening assertion does not apply;
-- **its purposes are inventory groups**: every box gets the base role, and the
-  groups it is listed in add the rest (§1 step 3).
-
-`ansible/group_vars/homelab.yml` is committed (port 22 and local key paths hold no
-secrets); each box's LAN IP and admin user live in the gitignored inventory
-`ansible/hosts.homelab`, one line per box. The examples call the box `<box>`: its
-inventory name, its SSH alias and key (`~/.ssh/<box>`, [install.md](install.md) §5),
-and its name in hardwood-benchmark-results.
+Unlike a Hetzner/AWS box, a homelab box was installed by hand: it has a personal
+admin user from the installer instead of `build`, listens on port 22 on the LAN, and
+its only SSH hardening is password login off, set by the bootstrap playbook. It has
+its own playbooks and inventory: `ansible/group_vars/homelab.yml` (committed: port
+22, the key path `~/.ssh/<box>`) and the gitignored `ansible/hosts.homelab`, one line
+per box. `<box>` is the box's inventory name, also its SSH alias and key name and,
+by default, its name in hardwood-benchmark-results.
 
 1. **Add the box to the inventory.** Create the inventory once:
 
@@ -36,14 +27,14 @@ and its name in hardwood-benchmark-results.
    ```
 
    and give the box a line in the `[homelab]` group with its name, `ansible_host`
-   (the LAN IP) and `admin_user` (your admin user from [install.md](install.md)
+   (the LAN IP) and `admin_user` (your admin user from [01_install.md](01_install.md)
    §5). Then list it in the groups of its purposes (step 3);
    `hosts.homelab.example` shows the layout and the optional per-box values.
 
 2. **Bootstrap the `build` user** (the cloud-init equivalent — once per box). This
    connects as your admin user and creates the uniform `build` user with the
    box's key and passwordless sudo, turns off SSH password login, sets the host name
-   to the box's name, and grows the root volume to the whole disk ([install.md](install.md#root-volume)):
+   to the box's name, and grows the root volume over the whole disk:
 
    ```bash
    cd ansible
@@ -65,14 +56,14 @@ and its name in hardwood-benchmark-results.
 
    | Group | Roles | Installs |
    | --- | --- | --- |
-   | `benchmarking` | `bench_tools`, `bench_host` | `perf` (JMH perf* profilers), `kernel-tools` (cpupower + turbostat), `stress-ng`, `capstone-devel` (for hsdis, §2), and `/usr/local/sbin/profiling-setup` ([benchmark.md](benchmark.md)); the box's `bench_kernel_args`, from its next boot |
-   | `hardwood_nightly` (implies `benchmarking`) | `hardwood_nightly` | the timer of Hardwood's nightly regression run under the box's name ([benchmark.md](benchmark.md#nightly-regression-run)) |
+   | `benchmarking` | `bench_tools`, `bench_host` | `perf` (JMH perf* profilers), `kernel-tools` (cpupower + turbostat), `stress-ng`, `capstone-devel` (for hsdis, §2), and `/usr/local/sbin/profiling-setup` ([03_benchmark.md](03_benchmark.md)); the box's `bench_kernel_args`, from its next boot |
+   | `hardwood_nightly` (implies `benchmarking`) | `hardwood_nightly` | the timer of Hardwood's nightly regression run under the box's name ([03_benchmark.md](03_benchmark.md#nightly-regression-run)) |
    | `docker` | `docker` | Docker. Not for a box in `benchmarking`: its always-on daemon works against the quiet measurement environment a benchmarking box needs, and the playbook fails on a box in both. |
 
    A new purpose is a new group with its own play in `homelab.yml`.
 
 4. **Switch the `ssh <box>` alias to `build`** — set `User build` in the
-   `Host <box>` block from [install.md](install.md) §5. All following steps run as `build`.
+   `Host <box>` block from [01_install.md](01_install.md) §6. All following steps run as `build`.
 
 5. **Install a JDK** with SDKMan — there's no Fedora JDK on the box. The nightly job
    needs a JDK 25 as the default:
@@ -96,13 +87,14 @@ make build-hsdis
 cp build/*/jdk/lib/hsdis-amd64.so "$(dirname $(readlink -f $(which java)))/../lib/"
 ```
 
-Verify — prints disassembly, not a load warning:
+Verify — a non-zero count of disassembled instructions, not a load warning:
 
 ```bash
-java -XX:+UnlockDiagnosticVMOptions -XX:+PrintAssembly -version 2>&1 | head -40
+java -XX:+UnlockDiagnosticVMOptions -XX:+PrintAssembly -Xcomp \
+     -XX:CompileOnly=java.lang.String::hashCode -version 2>&1 | grep -cE '^\s+0x[0-9a-f]+:'
 ```
 
-hsdis goes into that JDK's `lib/`, so every SDKMan JDK needs its own copy ([maintain.md](maintain.md)).
+hsdis goes into that JDK's `lib/`, so every SDKMan JDK needs its own copy ([04_maintain.md](04_maintain.md)).
 The binary is not tied to a JDK update release: the one built for 25 GA loads in
 25.0.4.
 

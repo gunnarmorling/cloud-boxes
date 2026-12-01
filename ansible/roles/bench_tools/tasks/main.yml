@@ -1,4 +1,4 @@
-# Bench tooling for the homelab boxes (homelab/provision.md). Git comes from the base role, JDKs
+# Bench tooling for the homelab boxes (homelab/02_provision.md). Git comes from the base role, JDKs
 # from SDKMan (also base) — no Fedora JDK.
 - name: Have bench tools
   become: true
@@ -7,9 +7,9 @@
   with_items:
      # JMH perf* profilers (perfasm, perfnorm, perfc2c)
      - perf
-     # cpupower + turbostat, for clock pinning and checking it (homelab/benchmark.md)
+     # cpupower + turbostat, for clock pinning and checking it (homelab/03_benchmark.md)
      - kernel-tools
-     # sustained load for the clock/thermal checks (homelab/benchmark.md)
+     # sustained load for the clock/thermal checks (homelab/03_benchmark.md)
      - stress-ng
-     # Capstone backend for building hsdis (homelab/provision.md §2)
+     # Capstone backend for building hsdis (homelab/02_provision.md §2)
      - capstone-devel

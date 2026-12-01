@@ -25,9 +25,9 @@ Read the matching file before acting; don't work from memory:
 | --- | --- |
 | run a profiler (`--prof perfnorm/perfasm/async/…`), inspect JIT output, or decide what bounds a benchmark | [`references/profiling.md`](references/profiling.md) |
 | pick a benchmark or its flags | `~/projects/hardwood-benchmarks/README.md` and `./run-<bench>.sh --help` on the box |
-| pin the clock or run `profiling-setup` | [`homelab/benchmark.md`](../../homelab/benchmark.md) |
-| update packages, reboot, or change the JDK | [`homelab/maintain.md`](../../homelab/maintain.md) |
-| reinstall or re-provision | [`homelab/install.md`](../../homelab/install.md), [`homelab/provision.md`](../../homelab/provision.md) |
+| pin the clock or run `profiling-setup` | [`homelab/03_benchmark.md`](../../homelab/03_benchmark.md) |
+| update packages, reboot, or change the JDK | [`homelab/04_maintain.md`](../../homelab/04_maintain.md) |
+| reinstall or re-provision | [`homelab/01_install.md`](../../homelab/01_install.md), [`homelab/02_provision.md`](../../homelab/02_provision.md) |
 
 Relative paths resolve inside the `cloud-boxes` repo this skill lives in
 (`n300/claude-skill/`); the N300's facts are in `n300/README.md`, the docs shared by every
@@ -49,7 +49,7 @@ by name — never a copy from a repo checkout.
 - `sudo profiling-setup restore` — revert what `pin`/`apply`/`calibrate --pin` set.
 
 Changing the script means editing it in `cloud-boxes` and deploying with Ansible
-(`homelab/provision.md`); the container has no Ansible of its own, so either the user
+(`homelab/02_provision.md`); the container has no Ansible of its own, so either the user
 runs it from the Mac or a session installs `ansible-core` into a scratchpad venv. Don't
 hot-patch `/usr/local/sbin` on the box.
 
@@ -104,7 +104,7 @@ Also look at `who` and recent mtimes in `~/scratch` before a reboot. An idle che
 from earlier in the conversation is stale.
 
 **The nightly regression run** (`hardwood-nightly.timer`, 03:00 Berlin time, up to three hours;
-[`homelab/benchmark.md`](../../homelab/benchmark.md#nightly-regression-run)) holds `~/nightly/lock`
+[`homelab/03_benchmark.md`](../../homelab/03_benchmark.md#nightly-regression-run)) holds `~/nightly/lock`
 while it runs. Don't start a JVM or touch the clock while it does: any JVM outside
 its own service voids that night's results. Check with
 `flock -n ~/nightly/lock true || echo NIGHTLY`, and never delete `~/nightly`.
@@ -147,7 +147,7 @@ work transfers. The benchmark harness resolves `hardwood-core` from the box
 
 ## Gotchas
 
-- A new SDKMan JDK has no hsdis until it's copied in (`maintain.md`); `profiling-setup
+- A new SDKMan JDK has no hsdis until it's copied in (`04_maintain.md`); `profiling-setup
   check` reports it.
 - A reboot resets `perf_event_paranoid` to 2 and clears any pin.
 - Don't run updates or builds during someone's measurement.

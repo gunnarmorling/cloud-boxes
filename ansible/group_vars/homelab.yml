@@ -8,7 +8,7 @@
 # create `build`, then homelab.yml connects as `build`. Leaving the user to the
 # `remote_user` keyword keeps both working.
 ansible_port: 22
-# Each box's dedicated key (homelab/install.md §5), named after the box.
+# Each box's dedicated key (homelab/01_install.md §5), named after the box.
 ansible_ssh_private_key_file: "~/.ssh/{{ inventory_hostname }}"
 
 # Public half of the box's key, installed into build's authorized_keys by the

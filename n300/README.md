@@ -19,11 +19,11 @@ box (see the repo [README](../README.md#using-the-homelab-boxes)).
   Windows, so the USB stick goes above "Windows Boot Manager".
 - WoL and RTC wake are supported, so it can be woken remotely once headless.
 - It carries an embedded Windows OEM license in the MSDM table
-  ([install.md](../homelab/install.md) §4).
+  ([01_install.md](../homelab/01_install.md) §4).
 - Hardware check from the installer console: `lscpu` shows the N300, 8 cores, AVX2
   and no AVX-512; `ip link` the 2.5GbE NIC (RTL8125); `lsblk` the NVMe (477 GiB).
-- Fedora's automatic partitioning gives root 115 GiB of the 477 GiB; grow it
-  ([install.md](../homelab/install.md#root-volume)).
+- Fedora's automatic partitioning gives root 115 GiB of the 477 GiB; the bootstrap
+  playbook grows it ([02_provision.md](../homelab/02_provision.md) §1).
 
 ## Clock
 
@@ -38,13 +38,12 @@ property of the box and can be pinned directly instead of re-measured:
 
 | | |
 | --- | --- |
-| Settled all-core clock | 1.57 GHz (8 cores, 10 s tail) |
-| Package power | 7.2 W (PL1 7.0 W) |
-| Package temperature | 51 °C, 0 thermal throttles |
+| Settled all-core clock | 1.59 GHz (8 cores, 10 s tail); 53 °C, 7.2 W (PL1 7.0 W), 0 thermal throttles |
 | **Pin** | **1.50 GHz** (`scaling_max_freq=1500000` on every core), governor `performance` |
-| Measured | 2026-09-10, idle box, `calibrate 90` |
+| Verified | 120 s all-core at the pin: 1.50 GHz, 52–53 °C, 0 thermal throttles (2026-12-01) |
+| Measured | 2026-09-24, idle box, `calibrate 90` |
 
-Update this table after re-calibrating ([benchmark.md](../homelab/benchmark.md#calibrated-clock)).
+Update this table after calibrating or verifying again ([03_benchmark.md](../homelab/03_benchmark.md#calibrated-clock)).
 
 ## Division of labor
 

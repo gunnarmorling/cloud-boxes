@@ -8,7 +8,7 @@
 #   homelab           every box: the base role (Git, SDKMan, async-profiler, …)
 #   benchmarking      bench tools and profiling-setup, which applies and reverts
 #                     per-session benchmark state (clock pin, PMU access, quiet timers)
-#                     rather than configuring it permanently (homelab/benchmark.md)
+#                     rather than configuring it permanently (homelab/03_benchmark.md)
 #   hardwood_nightly  the timer of Hardwood's nightly regression run, under the box's
 #                     hardwood_nightly_machine; a child group of benchmarking
 #   docker            Docker, for boxes that are not in benchmarking: its always-on daemon

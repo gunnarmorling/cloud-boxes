@@ -1,11 +1,10 @@
 # Benchmarking boxes — Benchmark sessions
 
-For the boxes in the `benchmarking` group. Clock pinning, PMU access and quiet background timers are applied per session and
-reverted afterwards, not configured permanently on the box. The `bench_host` role
-([provision.md](provision.md)) installs the tool for this as `/usr/local/sbin/profiling-setup`; its source is
-`ansible/roles/bench_host/files/profiling-setup`. Every session on the box runs
-that one copy, which keeps its saved state in `/run/profiling-setup.state`
-(cleared at boot).
+Covers the boxes in the `benchmarking` group. Clock pin, SMT, PMU access and quiet
+background timers are set per session and reverted afterwards, by
+`/usr/local/sbin/profiling-setup` (source `ansible/roles/bench_host/files/profiling-setup`,
+installed by the `bench_host` role). Every session runs that one copy against one
+saved state, `/run/profiling-setup.state`, which a reboot clears.
 
 | Command | Effect |
 | --- | --- |
@@ -20,10 +19,13 @@ that one copy, which keeps its saved state in `/run/profiling-setup.state`
 
 `apply`, `restore`, `pin`, `calibrate` and `verify` take a lock (`/run/profiling-setup.lock`) and refuse to start while another of them runs; `calibrate` and `verify` also refuse while a pin or `apply` holds.
 
-For comparable throughput numbers, combine `pin` with the `perf_event_paranoid`
-sysctl rather than using `apply`: `apply` turns turbo off, and the pin sits above
-the base clock. Run `calibrate` only on an idle box, and restore only when no one
-else is measuring ([maintain.md](maintain.md) has the idle checks).
+For throughput numbers use `pin`, plus the `perf_event_paranoid` sysctl for
+profilers, rather than `apply`: `apply` turns turbo off, which holds the base clock,
+far below the sustainable clock on a power-limited box such as the N300. An `apply`
+or pin left unrestored leaves every later number slow with nothing in the result
+announcing it; `profiling-setup status` shows it. Calibrate only on an idle box, and
+restore only when no one else is measuring ([04_maintain.md](04_maintain.md) has the idle
+checks).
 
 Profiler recipes and the bottleneck-classification method are in the Claude skill's
 [`references/profiling.md`](../n300/claude-skill/references/profiling.md); the benchmarks
@@ -46,29 +48,20 @@ CPU follows it:
 sudo profiling-setup verify
 ```
 
-A pin the CPU does not follow shows as a clock above the pin. A CPU can ignore the
-limits of its frequency driver: the Ryzen 9 9950X ignores those of `amd-pstate` and
-follows `acpi-cpufreq`'s boost switch, which a pin at or below the base clock turns
-off. A box like that gets the kernel arguments that select the driver it follows
-(`bench_kernel_args` on its inventory line, e.g. `amd_pstate=disable`), and is
-calibrated after rebooting with them. Record the result in the box's page (the N300's in [n300/README.md](../n300/README.md#calibrated-clock)).
-Without a saved calibration `pin` fails, and with it every night of the nightly job
-([below](#nightly-regression-run)). Re-calibrate after a BIOS update that may change
-the power limit ([maintain.md](maintain.md)), when the ambient temperature changes
-noticeably, or before publishing an absolute figure.
+A pin the CPU does not follow shows as a clock above the pin: a CPU can ignore the
+limits of its frequency driver. Such a box gets the kernel arguments that select a
+driver it follows (`bench_kernel_args` on its inventory line), is calibrated after
+rebooting with them, and its page says why ([ryzen-9950x](../ryzen-9950x/README.md#clock)).
+A pin at or below the base clock also turns boost off, the limit such a driver offers.
 
-SMT stays off while the pin or `apply` holds, so a box with SMT measures on its
-physical cores only; `restore` turns it back on.
-
-A turbo-off `apply` pins the CPU's base clock, which on a power-limited box is far
-below the sustainable clock, so prefer `pin` for throughput numbers. One that was
-never restored leaves every JMH number slow with nothing in the result announcing
-it: compare `scaling_max_freq` against `cpuinfo_max_freq` before trusting an
+Record the result on the box's page. Without a saved calibration `pin` fails, and
+with it every night of the nightly job. Calibrate and verify again after a firmware
+update, when the ambient temperature changes noticeably, or before publishing an
 absolute figure.
 
 ## Nightly regression run
 
-The `hardwood_nightly` role ([provision.md](provision.md)) installs
+The `hardwood_nightly` role ([02_provision.md](02_provision.md)) installs
 `hardwood-nightly.timer`, which starts `hardwood-nightly.service` as `build` at
 03:00, the box's local time (`hardwood_nightly_time`). The service runs `nightly.sh` from a checkout of hardwood-benchmarks under
 `~/nightly`: it measures Hardwood's `origin/main` with the nightly regression
@@ -80,9 +73,9 @@ regression. The hardwood-benchmarks README describes the job.
 | Item | Where |
 | --- | --- |
 | Clones, each night's output and log, backfill queue, lock | `~/nightly` (`runs/<date>-<time>/nightly.log`) |
-| Fine-grained GitHub token, Contents read and write on hardwood-benchmark-results only, to push | `~/nightly/token-results`, mode 600; not managed by Ansible |
-| Fine-grained GitHub token, Issues read and write on hardwood only, to open alert issues | `~/nightly/token-issues`, mode 600; not managed by Ansible |
+| GitHub tokens, to push results and open alert issues | `~/nightly/token-results`, `~/nightly/token-issues`; put there by hand ([README](README.md#adding-a-nightly-box)) |
 | Options (`--no-alert` while calibrating, `--commit <sha>`) | `hardwood_nightly_args` |
+| How long after its start a night may begin side-by-side runs and backfills | `NIGHTLY_DEADLINE_MIN` in `nightly.sh`'s environment, 180 minutes by default; the role sets none |
 | The hardwood-benchmarks ref it runs | `hardwood_nightly_bench_ref` |
 | The machine's name: its directory in hardwood-benchmark-results and its failing-night issue | the box's inventory name, or `hardwood_nightly_machine` on its line in `ansible/hosts.homelab`; written to `/etc/hardwood-benchmarks/machine` |
 
