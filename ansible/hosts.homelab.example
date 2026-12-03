@@ -11,6 +11,9 @@
 #
 # Values that describe a box's hardware hold nothing private and go in the committed
 # ansible/host_vars/<box>.yml instead, so a rebuilt box gets them back:
+#   fan_curve                 optional: a fan curve written to the board's fan chip at boot,
+#                             replacing the BIOS's (homelab/04_maintain.md, "Fan curve");
+#                             see host_vars/ryzen-9950x.yml
 #   box_dashboard_modules,    optional, for [box_dashboard] below
 #   box_dashboard_config
 #

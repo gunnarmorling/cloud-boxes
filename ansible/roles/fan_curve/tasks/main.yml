@@ -1,0 +1,45 @@
+# A fan curve written to the board's fan chip at every boot, replacing the BIOS's
+# (homelab/04_maintain.md, "Fan curve"). Only for a box whose inventory line sets fan_curve.
+- name: Have the fan chip's driver loaded at boot
+  become: true
+  copy:
+    dest: /etc/modules-load.d/fan-curve.conf
+    content: "{{ fan_curve.module }}\n"
+    mode: "0644"
+
+- name: Have the fan chip's driver loaded now
+  become: true
+  command: modprobe {{ fan_curve.module }}
+  changed_when: false
+
+- name: Have fan-curve
+  become: true
+  copy:
+    src: fan-curve
+    dest: /usr/local/sbin/fan-curve
+    mode: "0755"
+  register: fan_curve_program
+
+- name: Have the fan curve
+  become: true
+  copy:
+    dest: /etc/fan-curve.json
+    content: "{{ fan_curve | dict2items | rejectattr('key', 'equalto', 'module') | items2dict | to_nice_json }}\n"
+    mode: "0644"
+  register: fan_curve_config
+
+- name: Have fan-curve's service
+  become: true
+  template:
+    src: fan-curve.service.j2
+    dest: /etc/systemd/system/fan-curve.service
+    mode: "0644"
+  register: fan_curve_service
+
+- name: Apply the fan curve, now and at every boot
+  become: true
+  systemd:
+    name: fan-curve
+    enabled: true
+    state: "{{ 'restarted' if (fan_curve_program.changed or fan_curve_config.changed or fan_curve_service.changed) else 'started' }}"
+    daemon_reload: "{{ fan_curve_service.changed }}"

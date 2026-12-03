@@ -76,6 +76,19 @@ Otherwise with the board's own updater (ASUS: EZ Flash in firmware setup). An up
 can reset the settings the box's page lists and change the power limit: check the
 settings, then calibrate and verify again ([03_benchmark.md](03_benchmark.md#calibrated-clock)).
 
+## Fan curve
+
+A box whose `ansible/host_vars/<box>.yml` sets `fan_curve` gets that curve written to its
+board's fan chip at every boot by the `fan-curve` service (`base` play of `homelab.yml`),
+replacing the curve the BIOS set. The service loads the chip's driver, writes the five
+points and the hysteresis to each listed output, and restarts the output's automatic mode,
+which the chip needs before it follows new points; the fans run at full speed for a moment.
+It leaves the step times as the BIOS set them: the driver writes no value below 400 ms, and
+with one the chip's output stopped following the curve. The points are on the scale of the
+chip's own CPU temperature input, which need not equal Tctl; the box's page gives the offset.
+`systemctl status fan-curve` shows what it set, or why it failed. The dashboard
+([06_dashboard.md](06_dashboard.md)) shows the fans and their outputs against Tctl.
+
 ## Fedora release upgrades
 
 Each Fedora release is supported until about a month after the release two

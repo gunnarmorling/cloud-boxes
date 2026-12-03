@@ -63,6 +63,9 @@
 
   roles:
     - base
+    # A box whose inventory line sets fan_curve gets it written to its fan chip at boot.
+    - role: fan_curve
+      when: fan_curve is defined
 
 - hosts: benchmarking
   remote_user: build

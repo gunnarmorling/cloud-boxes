@@ -1,6 +1,15 @@
 # Per-box values of ryzen-9950x that hold nothing private, kept in the repo so a rebuilt box
 # gets them back. Its address, admin user and group memberships live in the gitignored
-# hosts.homelab.
+# hosts.homelab. Measurements behind these values: ryzen-9950x/README.md, "Cooling".
+
+# fan_curve role. Temperatures are on the scale of the chip's CPU input (temp8), which reads
+# about 11 °C below k10temp's Tctl: 74/81/84 °C here are about 85/92/95 °C Tctl.
+fan_curve:
+  module: nct6775
+  chip: nct6799
+  outputs: [pwm1, pwm2, pwm6]     # pwm1/pwm2 the cooler's two fans, pwm6 the two case fans
+  points: [[20, 51], [74, 64], [81, 153], [84, 255], [89, 255]]
+  tolerance: 2
 
 # box_dashboard role.
 box_dashboard_modules: [nct6775]

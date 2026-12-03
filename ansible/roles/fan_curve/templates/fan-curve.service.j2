@@ -1,0 +1,11 @@
+[Unit]
+Description=Fan curve on the board's fan chip
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fan-curve /etc/fan-curve.json
+
+[Install]
+WantedBy=multi-user.target

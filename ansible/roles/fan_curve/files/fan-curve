@@ -1,0 +1,93 @@
+#!/usr/bin/python3
+"""Write a fan curve to the board's fan chip and have the chip pick it up.
+
+Usage: fan-curve CONFIG.json, with
+  {"chip": "nct6799",                       # the hwmon name of the fan chip
+   "outputs": ["pwm1", "pwm2", "pwm6"],      # the fan outputs to set
+   "points": [[20, 51], [74, 64], ...],      # the five curve points, °C of the chip's input -> 0-255
+   "tolerance": 2}                           # hysteresis in °C
+
+The chip's temperature input is its own reading of the CPU, which on ryzen-9950x is about
+11 °C below Tctl as k10temp reports it; the points are on the chip's scale.
+
+The step times are left as the BIOS set them: the driver can write no value below 400 ms,
+and with one the chip's output stopped following the curve. The chip applies new points only
+when its automatic mode restarts, so each output is switched to manual and back; it starts
+at full speed and then follows the curve.
+"""
+import glob
+import json
+import os
+import sys
+
+AUTOMATIC = "5"   # Smart Fan IV
+MANUAL = "1"
+
+
+def fail(msg):
+    print("fan-curve: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def chip_dir(name):
+    for d in glob.glob("/sys/class/hwmon/hwmon*"):
+        with open(d + "/name") as f:
+            if f.read().strip() == name:
+                return d
+    fail(f"no hwmon device named {name}; is its driver loaded?")
+
+
+def write(path, value):
+    with open(path, "w") as f:
+        f.write(str(value))
+
+
+def read(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def set_points(d, out, points):
+    # The chip may refuse a temperature out of order with its neighbours, so write the points
+    # top down and then bottom up: whichever order the old curve needs, the second pass lands.
+    expected = []
+    for i, (temp, pwm) in enumerate(points, start=1):
+        expected.append((f"{d}/{out}_auto_point{i}_temp", str(temp * 1000)))
+        expected.append((f"{d}/{out}_auto_point{i}_pwm", str(pwm)))
+    for order in (reversed(expected), expected):
+        for path, value in order:
+            try:
+                write(path, value)
+            except OSError:
+                pass
+    for path, value in expected:
+        if read(path) != value:
+            fail(f"{os.path.basename(path)} reads {read(path)}, not {value}")
+
+
+def main():
+    if len(sys.argv) != 2:
+        fail("usage: fan-curve CONFIG.json")
+    with open(sys.argv[1]) as f:
+        config = json.load(f)
+    points = config["points"]
+    if len(points) != 5:
+        fail(f"the chip takes five points, not {len(points)}")
+    temps = [t for t, _ in points]
+    if temps != sorted(set(temps)):
+        fail(f"point temperatures must rise: {temps}")
+    if any(not 0 <= p <= 255 for _, p in points):
+        fail("point outputs must be 0-255")
+    d = chip_dir(config["chip"])
+    for out in config["outputs"]:
+        set_points(d, out, points)
+        write(f"{d}/{out}_temp_tolerance", config["tolerance"] * 1000)
+        write(f"{d}/{out}_enable", MANUAL)
+        write(f"{d}/{out}_enable", AUTOMATIC)
+        if read(f"{d}/{out}_enable") != AUTOMATIC:
+            fail(f"{out} did not return to automatic mode")
+        print(f"fan-curve: {out} set: {points}, tolerance {config['tolerance']} °C")
+
+
+if __name__ == "__main__":
+    main()

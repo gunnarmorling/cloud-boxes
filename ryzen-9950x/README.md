@@ -70,6 +70,34 @@ between its levels, so the pin is the base clock, with boost off:
 
 Update this table after calibrating or verifying again ([03_benchmark.md](../homelab/03_benchmark.md#calibrated-clock)).
 
+## Cooling
+
+Four fans: the cooler's two Silent Wings (120 mm and 135 mm, the 135 mm between its fin
+towers) on `CPU_FAN` and `CPU_OPT`, read as `fan1`/`fan2` and driven by `pwm1`/`pwm2`, and the
+case's two Pure Wings 3 140 mm (front, rear) on one header, read as `fan6` and driven by
+`pwm6`. The fan chip is a Nuvoton NCT6799D (driver `nct6775`). The board has no header for an
+external temperature sensor. The chip's CPU temperature input (`temp8`, "PECI/TSI Agent 0
+Calibration") reads about 11 °C below k10temp's Tctl, at idle and under load alike.
+
+The BIOS curve takes the fans to full speed within seconds of any load. The inventory's
+`fan_curve` replaces it ([04_maintain.md](../homelab/04_maintain.md#fan-curve)):
+
+| Chip input | About Tctl | Output |
+| --- | --- | --- |
+| 20 °C | | 51 (20 %) |
+| 74 °C | 85 °C | 64 (25 %) |
+| 81 °C | 92 °C | 153 (60 %) |
+| 84 °C | 95 °C | 255 |
+| 89 °C | 100 °C | 255 |
+
+with a hysteresis of 2 °C. Measured with the same points and no hysteresis (2026-12-03, case air about 28 °C): a
+`./mvnw verify` of about 60 s keeps the fans near idle; ten minutes of `stress-ng` matrix
+load on all 32 threads with boost on (about 200 W) settle at Tctl 92 °C with the fans at
+about 60 % and no drop in clock; the same load pinned as the nightly run is (16 cores,
+4.30 GHz) levels off at Tctl 69 °C with the fans at idle. With the fans held at idle
+throughout, a build takes as long and peaks at Tctl 90 °C, and the sustained load holds
+95 °C at about 5 % less clock.
+
 ## Nightly regression run
 
 Runs on all 16 cores under the pin, as machine `ryzen-9950x`. Confining it to one
