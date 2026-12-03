@@ -9,6 +9,11 @@
 #   admin_user                the admin user created in the installer; used once, by
 #                             homelab-bootstrap.yml, to create `build`
 #
+# Values that describe a box's hardware hold nothing private and go in the committed
+# ansible/host_vars/<box>.yml instead, so a rebuilt box gets them back:
+#   box_dashboard_modules,    optional, for [box_dashboard] below
+#   box_dashboard_config
+#
 # A box's purposes are the groups it is listed in, besides [homelab] (homelab.yml):
 #   [benchmarking]      bench tools and profiling-setup. Per box, optional: bench_kernel_args
 #                       (kernel arguments, e.g. amd_pstate=disable for a CPU that ignores
@@ -19,6 +24,10 @@
 #                       hardwood_nightly_args (nightly.sh options, e.g. --no-alert while
 #                       calibrating), hardwood_nightly_enabled=false (pauses the timer)
 #   [hardwood_builds]   builds of Hardwood pushed from elsewhere, Podman, hw-build
+#   [box_dashboard]     a web page of the box's live sensors. Per box, optional:
+#                       box_dashboard_modules (sensor drivers to load, e.g. [nct6775]),
+#                       box_dashboard_config (fans and outputs to show, with labels), both
+#                       in host_vars/<box>.yml
 #   [docker]            Docker; not for a box in benchmarking
 [homelab]
 n300 ansible_host=192.168.1.50 admin_user=admin
@@ -35,6 +44,9 @@ box2 hardwood_nightly_args=--no-alert
 [hardwood_builds]
 box2
 
+[box_dashboard]
+box2
+
 [docker]
 box3
 
@@ -45,4 +57,5 @@ hardwood_nightly
 [homelab:children]
 benchmarking
 hardwood_builds
+box_dashboard
 docker

@@ -5,7 +5,8 @@ same Ansible playbooks from one inventory (`ansible/hosts.homelab`). Every box g
 base tooling; the inventory groups it is listed in give it its purposes
 ([02_provision.md](02_provision.md) §1): `benchmarking` for benchmarks and profiling,
 `hardwood_nightly` for Hardwood's nightly regression job, `hardwood_builds` for builds of
-Hardwood pushed from the dev container, `docker` for Docker.
+Hardwood pushed from the dev container, `box_dashboard` for a page of live sensors,
+`docker` for Docker.
 
 | File | Covers | When |
 | --- | --- | --- |
@@ -14,11 +15,12 @@ Hardwood pushed from the dev container, `docker` for Docker.
 | [03_benchmark.md](03_benchmark.md) | Benchmarking boxes: `profiling-setup`, calibration, the nightly regression job | Every benchmark session |
 | [04_maintain.md](04_maintain.md) | Packages and kernel, JDK and hsdis, async-profiler, firmware, release upgrades | Routinely; on a benchmarking box between measurement series |
 | [05_builds.md](05_builds.md) | Builds of Hardwood pushed to a box: `hw-build`, Podman for the integration tests | Instead of building in the dev container |
+| [06_dashboard.md](06_dashboard.md) | A web page of a box's live sensors: temperatures, clock, power, fans | Watching a box's cooling or load |
 
 | Box | Purposes | Page |
 | --- | --- | --- |
 | `n300` | `benchmarking`, `hardwood_nightly` | [n300/README.md](../n300/README.md) |
-| `ryzen-9950x` | `benchmarking`, `hardwood_nightly`, `hardwood_builds` | [ryzen-9950x/README.md](../ryzen-9950x/README.md) |
+| `ryzen-9950x` | `benchmarking`, `hardwood_nightly`, `hardwood_builds`, `box_dashboard` | [ryzen-9950x/README.md](../ryzen-9950x/README.md) |
 
 ## Adding a box
 

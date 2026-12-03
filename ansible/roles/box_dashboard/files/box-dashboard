@@ -1,0 +1,284 @@
+#!/usr/bin/python3
+"""Serve a page of the box's live sensors: CPU temperatures, load, clock, power, fans.
+
+Samples once a second and keeps the last 15 minutes in memory. GET / is the page,
+/history the buffered samples as JSON, /history.csv the same as CSV, /events new samples
+as server-sent events. While profiling-setup has the box in profiling mode (its state
+file exists), it samples nothing, so benchmark runs see no extra wake-ups.
+
+Optional configuration, /etc/box-dashboard.json:
+  {"fans": {"fan1": "CPU cooler, front", ...},   # fans to show, with labels
+   "pwms": {"pwm1": "CPU cooler", ...}}          # fan outputs to show, with labels
+Without it, every fan that spins at start-up and every fan output is shown.
+"""
+import glob
+import json
+import os
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = int(os.environ.get("BOX_DASHBOARD_PORT", "9951"))
+PAGE = os.environ.get("BOX_DASHBOARD_PAGE", "/usr/local/share/box-dashboard/index.html")
+CONFIG = os.environ.get("BOX_DASHBOARD_CONFIG", "/etc/box-dashboard.json")
+PAUSE_FILE = "/run/profiling-setup.state"
+HISTORY = 900          # samples kept, one a second
+PAUSE_CHECK = 5        # seconds between checks while paused
+
+
+def read_text(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def hwmon_dirs():
+    found = {}
+    for d in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        try:
+            found.setdefault(read_text(d + "/name"), d)
+        except OSError:
+            pass
+    return found
+
+
+class Value:
+    """A sysfs value read from a file kept open; pread at offset 0 gives a fresh reading."""
+
+    def __init__(self, path, scale=1.0):
+        self.fd = os.open(path, os.O_RDONLY)
+        self.scale = scale
+
+    def read(self):
+        return int(os.pread(self.fd, 64, 0)) * self.scale
+
+
+class Sensors:
+    def __init__(self, config):
+        mons = hwmon_dirs()
+        self.temps = []      # (key, label, Value)
+        self.fans = []
+        self.pwms = []
+        self.charts = []
+
+        cpu = mons.get("k10temp") or mons.get("coretemp")
+        if cpu:
+            for label_file in sorted(glob.glob(cpu + "/temp*_label")):
+                label = read_text(label_file)
+                if label in ("Tctl", "Package id 0"):
+                    self.temps.append(("tctl", label, Value(label_file[:-6] + "_input", 0.001)))
+        superio = next((d for n, d in mons.items() if n.startswith(("nct", "it87"))), None)
+        if superio:
+            for label_file in sorted(glob.glob(superio + "/temp*_label")):
+                label = read_text(label_file)
+                if label in ("CPUTIN", "SYSTIN"):
+                    self.temps.append((label.lower(), label, Value(label_file[:-6] + "_input", 0.001)))
+            fans = config.get("fans") or {
+                os.path.basename(p)[:-6]: os.path.basename(p)[:-6]
+                for p in sorted(glob.glob(superio + "/fan*_input")) if int(read_text(p)) > 0}
+            for name, label in fans.items():
+                self.fans.append((name, label, Value(f"{superio}/{name}_input")))
+            pwms = config.get("pwms") or {
+                os.path.basename(p): os.path.basename(p)
+                for p in sorted(glob.glob(superio + "/pwm[0-9]"))}
+            for name, label in pwms.items():
+                self.pwms.append((name, label, Value(f"{superio}/{name}", 100 / 255)))
+
+        self.freqs = [Value(p, 0.001) for p in
+                      sorted(glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq"))]
+        self.energy = []     # (key, label, Value, wrap in µJ)
+        # The package only: on AMD the "core" zone reads the energy of whichever core the
+        # read runs on, not of all cores.
+        base = "/sys/class/powercap/intel-rapl:0"
+        try:
+            self.energy.append(("pkg_w", "Package", Value(base + "/energy_uj"), int(read_text(base + "/max_energy_range_uj"))))
+        except (OSError, ValueError):
+            pass
+        self.stat = os.open("/proc/stat", os.O_RDONLY)
+
+        if self.temps:
+            series = [{"key": k, "label": l} for k, l, _ in self.temps]
+            if self.temps[0][0] == "tctl":
+                series.insert(1, {"key": "tctl_avg", "label": self.temps[0][1] + ", 60 s average",
+                                  "derived": {"avg_of": "tctl", "seconds": 60}})
+            self.charts.append({"title": "Temperature", "unit": "°C", "series": series})
+        self.charts.append({"title": "CPU busy", "unit": "%", "min": 0, "max": 100,
+                            "series": [{"key": "busy", "label": "All threads"}]})
+        if self.freqs:
+            self.charts.append({"title": "Clock", "unit": "MHz", "min": 0,
+                                "series": [{"key": "freq_avg", "label": "Average"},
+                                           {"key": "freq_max", "label": "Highest"}]})
+        if self.energy:
+            self.charts.append({"title": "Power", "unit": "W", "min": 0,
+                                "series": [{"key": k, "label": l} for k, l, _, _ in self.energy]})
+        if self.fans:
+            self.charts.append({"title": "Fan speed", "unit": "rpm", "min": 0,
+                                "series": [{"key": k, "label": l} for k, l, _ in self.fans]})
+        if self.pwms:
+            self.charts.append({"title": "Fan output", "unit": "%", "min": 0, "max": 100,
+                                "series": [{"key": k, "label": l} for k, l, _ in self.pwms]})
+        self.reset()
+
+    def reset(self):
+        """Forget the previous counter readings, so the next sample starts the rates afresh."""
+        self.prev_t = None
+        self.prev_energy = None
+        self.prev_stat = None
+
+    def cpu_times(self):
+        fields = os.pread(self.stat, 256, 0).split(b"\n", 1)[0].split()[1:]
+        times = [int(x) for x in fields]
+        idle = times[3] + times[4]
+        return sum(times), idle
+
+    def sample(self):
+        now = time.time()
+        s = {"t": round(now, 3)}
+        for key, _, v in self.temps:
+            s[key] = round(v.read(), 1)
+        for key, _, v in self.fans:
+            s[key] = round(v.read())
+        for key, _, v in self.pwms:
+            s[key] = round(v.read(), 1)
+        if self.freqs:
+            mhz = [v.read() for v in self.freqs]
+            s["freq_avg"] = round(sum(mhz) / len(mhz))
+            s["freq_max"] = round(max(mhz))
+        total, idle = self.cpu_times()
+        energy = [v.read() for _, _, v, _ in self.energy]
+        if self.prev_t is not None:
+            dt = now - self.prev_t
+            d_total = total - self.prev_stat[0]
+            if d_total > 0:
+                s["busy"] = round(100 * (d_total - (idle - self.prev_stat[1])) / d_total, 1)
+            for (key, _, _, wrap), e, pe in zip(self.energy, energy, self.prev_energy):
+                s[key] = round(((e - pe) % wrap) / 1e6 / dt, 1)
+        self.prev_t, self.prev_stat, self.prev_energy = now, (total, idle), energy
+        return s
+
+
+class Hub:
+    """The sample buffer and the paused flag, which the request threads wait on."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.samples = []    # (seq, sample)
+        self.seq = 0
+        self.paused = False
+
+    def publish(self, sample=None, paused=None):
+        with self.cond:
+            self.seq += 1
+            if sample is not None:
+                self.samples.append((self.seq, sample))
+                del self.samples[:-HISTORY]
+            if paused is not None:
+                self.paused = paused
+            self.cond.notify_all()
+
+
+def run_sampler(sensors, hub):
+    next_tick = time.monotonic()
+    while True:
+        paused = os.path.exists(PAUSE_FILE)
+        if paused != hub.paused:
+            hub.publish(paused=paused)
+        if paused:
+            sensors.reset()
+            time.sleep(PAUSE_CHECK)
+            next_tick = time.monotonic()
+            continue
+        hub.publish(sample=sensors.sample())
+        next_tick += 1
+        delay = next_tick - time.monotonic()
+        if delay < 0:
+            next_tick = time.monotonic()
+        else:
+            time.sleep(delay)
+
+
+def make_handler(sensors, hub, page):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def send(self, body, content_type):
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/":
+                self.send(page, "text/html; charset=utf-8")
+            elif self.path == "/history":
+                with hub.cond:
+                    body = {"host": os.uname().nodename, "charts": sensors.charts, "paused": hub.paused,
+                            "seq": hub.seq, "samples": [s for _, s in hub.samples]}
+                self.send(json.dumps(body).encode(), "application/json")
+            elif self.path == "/history.csv":
+                self.send(self.csv().encode(), "text/csv; charset=utf-8")
+            elif self.path.startswith("/events"):
+                self.events()
+            else:
+                self.send_error(404)
+
+        def csv(self):
+            columns = ["t"] + [s["key"] for c in sensors.charts for s in c["series"] if "derived" not in s]
+            with hub.cond:
+                rows = [s for _, s in hub.samples]
+            lines = [",".join(columns)]
+            lines += [",".join(str(r.get(c, "")) for c in columns) for r in rows]
+            return "\n".join(lines) + "\n"
+
+        def events(self):
+            # The client names the last sequence number it holds, so nothing is lost or repeated:
+            # first in the query, after a reconnect in the Last-Event-ID header EventSource sends.
+            try:
+                last = int(self.headers.get("Last-Event-ID") or self.path.partition("since=")[2] or hub.seq)
+            except ValueError:
+                last = hub.seq
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            sent_paused = None
+            try:
+                while True:
+                    with hub.cond:
+                        hub.cond.wait_for(lambda: hub.seq != last, timeout=15)
+                        new = [(q, s) for q, s in hub.samples if q > last]
+                        last, paused = hub.seq, hub.paused
+                    out = [f"id: {q}\ndata: {json.dumps(s)}\n\n" for q, s in new]
+                    if paused != sent_paused:
+                        out.append(f"event: status\nid: {last}\ndata: {json.dumps({'paused': paused})}\n\n")
+                        sent_paused = paused
+                    if not out:
+                        out.append(": keep-alive\n\n")
+                    self.wfile.write("".join(out).encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    return Handler
+
+
+def main():
+    try:
+        with open(CONFIG) as f:
+            config = json.load(f)
+    except FileNotFoundError:
+        config = {}
+    sensors = Sensors(config)
+    hub = Hub()
+    with open(PAGE, "rb") as f:
+        page = f.read()
+    threading.Thread(target=run_sampler, args=(sensors, hub), daemon=True).start()
+    server = ThreadingHTTPServer(("", PORT), make_handler(sensors, hub, page))
+    server.daemon_threads = True
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

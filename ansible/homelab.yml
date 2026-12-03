@@ -13,6 +13,7 @@
 #                     hardwood_nightly_machine; a child group of benchmarking
 #   hardwood_builds   builds of Hardwood pushed from elsewhere: a clone that takes pushes,
 #                     Podman for the integration tests, hw-build (homelab/05_builds.md)
+#   box_dashboard     a web page of the box's live sensors (homelab/06_dashboard.md)
 #   docker            Docker, for boxes that are not in benchmarking: its always-on daemon
 #                     works against the quiet measurement environment a benchmarking box needs
 #
@@ -84,6 +85,13 @@
     - vars.yml
   roles:
     - hardwood_builds
+
+- hosts: box_dashboard
+  remote_user: build
+  vars_files:
+    - vars.yml
+  roles:
+    - box_dashboard
 
 - hosts: docker
   remote_user: build

@@ -1,0 +1,7 @@
+# The port the dashboard listens on, opened in the box's firewall.
+box_dashboard_port: 9951
+# Kernel modules the sensors need loaded at boot, e.g. nct6775 for a Nuvoton fan chip.
+box_dashboard_modules: []
+# Fans and fan outputs to show, with labels (see the header of files/box-dashboard);
+# empty shows every spinning fan and every output under the driver's names.
+box_dashboard_config: {}

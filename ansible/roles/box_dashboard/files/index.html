@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Box sensors</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f6;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e6e6e6;
+  --axis: #c4c4c4;
+  --crosshair: #8a8a8a;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --notice-bg: #fff4d6;
+  --notice-fg: #5c4400;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #2a2a2a;
+    --axis: #444444;
+    --crosshair: #8a8a8a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --notice-bg: #3a3000;
+    --notice-fg: #f2dc9c;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh; padding: 16px 20px 24px;
+  background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 12px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.status { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.controls { display: flex; gap: 4px; align-items: center; }
+.controls span { color: var(--text-secondary); margin-right: 4px; }
+.controls button {
+  font: inherit; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary);
+}
+.controls button[aria-pressed="true"] { font-weight: 700; border-color: var(--text-primary); }
+.controls a { color: var(--text-secondary); margin-left: 12px; }
+.notice {
+  display: none; margin-bottom: 12px; padding: 8px 12px; border-radius: 6px;
+  background: var(--notice-bg); color: var(--notice-fg);
+}
+.notice.shown { display: block; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; }
+.card { background: var(--surface-1); border-radius: 8px; padding: 12px 14px 8px; }
+.card h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.card h2 .unit { color: var(--text-secondary); font-weight: 400; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 16px; min-height: 20px; margin-bottom: 4px; }
+.legend .item { display: flex; align-items: baseline; gap: 6px; }
+.legend .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid; align-self: center; }
+.legend .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.legend .label { color: var(--text-secondary); }
+canvas { display: block; width: 100%; height: 170px; touch-action: none; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1 id="title">Box sensors</h1>
+    <div class="controls" role="group" aria-label="Time range">
+      <span>Last</span>
+      <button data-range="120">2 min</button>
+      <button data-range="300" aria-pressed="true">5 min</button>
+      <button data-range="900">15 min</button>
+      <a href="/history.csv" download="box-sensors.csv">Download CSV</a>
+    </div>
+    <div class="status" id="status" aria-live="polite">connecting…</div>
+  </header>
+  <div class="notice" id="notice">The box's clock is pinned by <code>profiling-setup</code> (as for benchmark runs), so sampling is paused until the pin ends.</div>
+  <div class="grid" id="charts"></div>
+</div>
+<script>
+"use strict";
+const SLOTS = 4;              // categorical slots defined in the CSS, used in order
+const GAP_SECONDS = 3;        // a longer gap between samples breaks the line
+let charts = [];
+let samples = [];
+let rangeSeconds = 300;
+let hoverT = null;            // time under the pointer, shared by all charts
+let lastSeq = 0;
+
+const css = name => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+
+function addDerived(sample) {
+  for (const chart of charts) {
+    for (const s of chart.series) {
+      if (!s.derived) continue;
+      const from = sample.t - s.derived.seconds;
+      let sum = 0, n = 0;
+      for (let i = samples.length - 1; i >= 0 && samples[i].t > from; i--) {
+        const v = samples[i][s.derived.avg_of];
+        if (v != null) { sum += v; n++; }
+      }
+      if (n) sample[s.key] = Math.round(sum / n * 10) / 10;
+    }
+  }
+}
+
+function push(sample) {
+  if (samples.length && sample.t <= samples[samples.length - 1].t) return;
+  samples.push(sample);
+  addDerived(sample);
+  const keepFrom = sample.t - 900;
+  while (samples.length && samples[0].t < keepFrom) samples.shift();
+}
+
+function niceStep(span, ticks) {
+  const raw = span / ticks, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= raw) return m * mag;
+  return 10 * mag;
+}
+
+function format(v, unit) {
+  if (v == null) return "–";
+  return (Math.abs(v) >= 100 || unit === "rpm" || unit === "MHz" ? Math.round(v) : v.toFixed(1)) + " " + unit;
+}
+
+function buildCards() {
+  const root = document.getElementById("charts");
+  root.replaceChildren();
+  for (const chart of charts) {
+    const card = document.createElement("section");
+    card.className = "card";
+    const h2 = document.createElement("h2");
+    h2.append(chart.title + " ");
+    const unit = document.createElement("span");
+    unit.className = "unit";
+    unit.textContent = "(" + chart.unit + ")";
+    h2.append(unit);
+    const legend = document.createElement("div");
+    legend.className = "legend";
+    chart.values = [];
+    chart.series.forEach((s, i) => {
+      s.color = "--series-" + (i % SLOTS + 1);
+      const item = document.createElement("span");
+      item.className = "item";
+      const key = document.createElement("span");
+      key.className = "key";
+      key.style.borderTopColor = "var(" + s.color + ")";
+      const value = document.createElement("span");
+      value.className = "value";
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = s.label;
+      item.append(key, value, label);
+      legend.append(item);
+      chart.values.push(value);
+    });
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", chart.title + " over time; current values are in the legend above");
+    canvas.addEventListener("pointermove", e => { hoverT = timeAt(chart, e); drawAll(); });
+    canvas.addEventListener("pointerleave", () => { hoverT = null; drawAll(); });
+    chart.canvas = canvas;
+    card.append(h2, legend, canvas);
+    root.append(card);
+  }
+}
+
+const PAD = { left: 52, right: 10, top: 8, bottom: 22 };
+
+function timeAt(chart, e) {
+  const r = chart.canvas.getBoundingClientRect();
+  const { t0, t1 } = window_();
+  const x = Math.min(Math.max(e.clientX - r.left - PAD.left, 0), r.width - PAD.left - PAD.right);
+  return t0 + x / (r.width - PAD.left - PAD.right) * (t1 - t0);
+}
+
+function window_() {
+  const t1 = samples.length ? samples[samples.length - 1].t : Date.now() / 1000;
+  return { t0: t1 - rangeSeconds, t1 };
+}
+
+function sampleAt(t) {
+  if (!samples.length) return null;
+  if (t == null) return samples[samples.length - 1];
+  let lo = 0, hi = samples.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (samples[mid].t < t) lo = mid + 1; else hi = mid; }
+  if (lo > 0 && t - samples[lo - 1].t < samples[lo].t - t) lo--;
+  return Math.abs(samples[lo].t - t) <= GAP_SECONDS ? samples[lo] : null;
+}
+
+function draw(chart) {
+  const canvas = chart.canvas, dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const { t0, t1 } = window_();
+  const visible = samples.filter(s => s.t >= t0);
+  const pw = w - PAD.left - PAD.right, ph = h - PAD.top - PAD.bottom;
+
+  let lo = Infinity, hi = -Infinity;
+  for (const s of visible) for (const se of chart.series) {
+    const v = s[se.key]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  if (lo === Infinity) { lo = 0; hi = 1; }
+  if (chart.min != null) lo = Math.min(lo, chart.min);
+  if (chart.max != null) hi = Math.max(hi, chart.max);
+  if (hi - lo < 1e-9) hi = lo + 1;
+  const step = niceStep(hi - lo, 4);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const xOf = t => PAD.left + (t - t0) / (t1 - t0) * pw;
+  const yOf = v => PAD.top + (1 - (v - lo) / (hi - lo)) * ph;
+
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillStyle = css("--text-secondary");
+  ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    const y = Math.round(yOf(v)) + 0.5;
+    ctx.strokeStyle = v === lo ? css("--axis") : css("--grid");
+    ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(w - PAD.right, y); ctx.stroke();
+    ctx.fillText(step < 1 ? v.toFixed(1) : String(Math.round(v)), PAD.left - 6, y);
+  }
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const tick = rangeSeconds <= 120 ? 30 : rangeSeconds <= 300 ? 60 : 180;
+  for (let t = Math.ceil(t0 / tick) * tick; t <= t1; t += tick) {
+    const x = xOf(t);
+    if (x < PAD.left + 16 || x > w - PAD.right - 16) continue;
+    const d = new Date(t * 1000);
+    ctx.fillText(d.toTimeString().slice(0, tick < 60 ? 8 : 5), x, h - PAD.bottom + 6);
+  }
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(PAD.left, PAD.top - 2, pw, ph + 4); ctx.clip();
+  ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  for (const se of chart.series) {
+    ctx.strokeStyle = css(se.color);
+    ctx.beginPath();
+    let prevT = null;
+    for (const s of visible) {
+      const v = s[se.key];
+      if (v == null) { prevT = null; continue; }
+      if (prevT == null || s.t - prevT > GAP_SECONDS) ctx.moveTo(xOf(s.t), yOf(v));
+      else ctx.lineTo(xOf(s.t), yOf(v));
+      prevT = s.t;
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const at = sampleAt(hoverT);
+  if (hoverT != null && at) {
+    const x = Math.round(xOf(at.t)) + 0.5;
+    ctx.strokeStyle = css("--crosshair"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top + ph); ctx.stroke();
+    for (const se of chart.series) {
+      const v = at[se.key]; if (v == null) continue;
+      ctx.fillStyle = css(se.color); ctx.strokeStyle = css("--surface-1"); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, yOf(v), 4, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    }
+  }
+  chart.series.forEach((se, i) => { chart.values[i].textContent = format(at ? at[se.key] : null, chart.unit); });
+}
+
+function drawAll() {
+  for (const chart of charts) draw(chart);
+  const at = sampleAt(hoverT);
+  const status = document.getElementById("status");
+  if (hoverT != null && at) status.textContent = "at " + new Date(at.t * 1000).toTimeString().slice(0, 8);
+  else if (samples.length) status.textContent = "latest " + new Date(samples[samples.length - 1].t * 1000).toTimeString().slice(0, 8);
+}
+
+function setPaused(paused) {
+  document.getElementById("notice").classList.toggle("shown", paused);
+}
+
+document.querySelectorAll(".controls button").forEach(b => b.addEventListener("click", () => {
+  rangeSeconds = Number(b.dataset.range);
+  document.querySelectorAll(".controls button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+  drawAll();
+}));
+window.addEventListener("resize", drawAll);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+
+async function start() {
+  const history = await (await fetch("/history")).json();
+  charts = history.charts;
+  document.title = history.host + " sensors";
+  document.getElementById("title").textContent = history.host + " sensors";
+  buildCards();
+  for (const s of history.samples) push(s);
+  lastSeq = history.seq;
+  setPaused(history.paused);
+  drawAll();
+  const events = new EventSource("/events?since=" + lastSeq);
+  events.onmessage = e => { push(JSON.parse(e.data)); drawAll(); };
+  events.addEventListener("status", e => setPaused(JSON.parse(e.data).paused));
+  events.onerror = () => { document.getElementById("status").textContent = "reconnecting…"; };
+}
+start().catch(e => { document.getElementById("status").textContent = "failed to load: " + e.message; });
+</script>
+</body>
+</html>

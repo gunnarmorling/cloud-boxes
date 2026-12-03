@@ -1,0 +1,27 @@
+[Unit]
+Description=Live sensor dashboard on port {{ box_dashboard_port }}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/box-dashboard
+Environment=BOX_DASHBOARD_PORT={{ box_dashboard_port }}
+# No account of its own and no privileges, except reading root-only files: the CPU's
+# energy counters (RAPL) are readable by root alone.
+DynamicUser=yes
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=200M
+Nice=10
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,85 @@
+# A web page of the box's live sensors (homelab/06_dashboard.md): one Python process,
+# standard library only, sampling once a second except while the box is in profiling mode.
+# Installed but not started: it runs only when someone starts it, until stopped or the next boot.
+- name: Have the sensor drivers loaded at boot
+  become: true
+  copy:
+    dest: /etc/modules-load.d/box-dashboard.conf
+    content: "{{ box_dashboard_modules | join('\n') }}\n"
+    mode: "0644"
+  when: box_dashboard_modules | length > 0
+
+- name: Have the sensor drivers loaded now
+  become: true
+  command: modprobe {{ item }}
+  loop: "{{ box_dashboard_modules }}"
+  changed_when: false
+
+- name: Have the dashboard's page directory
+  become: true
+  file:
+    path: /usr/local/share/box-dashboard
+    state: directory
+    mode: "0755"
+
+- name: Have the dashboard's page
+  become: true
+  copy:
+    src: index.html
+    dest: /usr/local/share/box-dashboard/index.html
+    mode: "0644"
+  register: dashboard_page
+
+- name: Have the dashboard
+  become: true
+  copy:
+    src: box-dashboard
+    dest: /usr/local/bin/box-dashboard
+    mode: "0755"
+  register: dashboard_program
+
+- name: Have the dashboard's configuration
+  become: true
+  copy:
+    dest: /etc/box-dashboard.json
+    content: "{{ box_dashboard_config | to_nice_json }}\n"
+    mode: "0644"
+  register: dashboard_config
+
+- name: Have the dashboard's service
+  become: true
+  template:
+    src: box-dashboard.service.j2
+    dest: /etc/systemd/system/box-dashboard.service
+    mode: "0644"
+  register: dashboard_service
+
+- name: Leave the dashboard off at boot
+  become: true
+  systemd:
+    name: box-dashboard
+    enabled: false
+    daemon_reload: "{{ dashboard_service.changed }}"
+
+- name: Restart the dashboard on the new version, if it is running
+  become: true
+  command: systemctl try-restart box-dashboard
+  when: dashboard_page.changed or dashboard_program.changed or dashboard_config.changed or dashboard_service.changed
+
+- name: Check whether the firewall lets the dashboard through
+  become: true
+  command: firewall-cmd --permanent --query-port={{ box_dashboard_port }}/tcp
+  register: dashboard_port_open
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Let the dashboard through the firewall
+  become: true
+  command: firewall-cmd --permanent --add-port={{ box_dashboard_port }}/tcp
+  when: dashboard_port_open.rc != 0
+
+- name: Apply the firewall change
+  become: true
+  command: firewall-cmd --reload
+  when: dashboard_port_open.rc != 0

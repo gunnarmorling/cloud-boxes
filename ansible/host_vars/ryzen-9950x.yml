@@ -1,0 +1,15 @@
+# Per-box values of ryzen-9950x that hold nothing private, kept in the repo so a rebuilt box
+# gets them back. Its address, admin user and group memberships live in the gitignored
+# hosts.homelab.
+
+# box_dashboard role.
+box_dashboard_modules: [nct6775]
+box_dashboard_config:
+  fans:
+    fan1: CPU cooler A
+    fan2: CPU cooler B
+    fan6: Case
+  pwms:
+    pwm1: pwm1 (CPU cooler)
+    pwm2: pwm2 (CPU cooler)
+    pwm6: pwm6 (case)
