@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# bench-run — run one measurement with the box to itself. Installed on bench hosts as
+# /usr/local/bin/bench-run by the `bench_host` Ansible role (homelab/03_benchmark.md).
+#
+#   bench-run [--pin] -- <cmd...>   run <cmd> holding the box's measurement lease; --pin
+#                                   pins the clock first and restores it afterwards
+#   bench-run --holder              print "PID<TAB>what" of the lease's holder, nothing if free
+#
+# The lease is one flock on a file whose path /etc/bench-lease names. Every measurement
+# holds it for its whole length: the nightly job (nightly.sh), quick-vs-nightly.sh and
+# every command run through bench-run. hw-build refuses while it is held, and
+# profiling-setup refuses to change the clock under a holder that is not its caller.
+#
+# bench-run refuses rather than waits when: the clock is pinned (someone measures by hand,
+# or left a pin), a nightly run is due within NIGHT_MARGIN_MIN or running, the lease is
+# held, a JVM runs, or a build is under way. A command still running when the next night
+# is due is stopped, so a measurement never costs a night.
+set -euo pipefail
+
+LEASE="${BENCH_LEASE:-$(cat /etc/bench-lease 2>/dev/null || true)}"
+[ -n "$LEASE" ] || LEASE="$HOME/nightly/lock"
+STATE_FILE=/run/profiling-setup.state
+# A system unit run as the user (sudo systemd-run --uid) has no user bus address of its own.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+NIGHT_MARGIN_MIN=20
+
+refuse() { echo "bench-run: $*" >&2; exit 1; }
+
+# The processes with the lease open: its holder and the children that inherited the open file.
+# /proc/locks names the process that took the lock, often a flock(1) long gone.
+holder_pids() {
+  [ -e "$LEASE" ] || return 0
+  local lease fd
+  lease="$(realpath "$LEASE")"
+  for fd in /proc/[0-9]*/fd/*; do
+    if [ "$(readlink "$fd" 2>/dev/null)" = "$lease" ]; then fd="${fd#/proc/}"; echo "${fd%%/*}"; fi
+  done | sort -un
+}
+
+# The holder: the oldest process with the lease open, empty while the lease is free.
+holder() {
+  [ -e "$LEASE" ] || return 0   # never create it here: run as root, its owner could no longer open it
+  flock -n "$LEASE" true 2>/dev/null && return 0
+  local pid unit
+  pid="$(holder_pids | head -1)"
+  [ -n "$pid" ] || { printf '?\tunknown (not visible to %s)\n' "$(id -un)"; return 0; }
+  unit="$(sed -n 's|^0::.*/||p' "/proc/$pid/cgroup" 2>/dev/null || true)"
+  printf '%s\t%s (%s)\n' "$pid" "$(ps -o args= -p "$pid" | cut -c1-100)" "${unit:-?}"
+}
+
+# Seconds until the nightly job's next start, empty on a box without one.
+secs_to_night() {
+  local next
+  next="$(systemctl show -p NextElapseUSecRealtime --value hardwood-nightly.timer 2>/dev/null || true)"
+  [ -n "$next" ] && [ "$next" != n/a ] || return 0
+  echo $(( $(date -d "$next" +%s) - $(date +%s) ))
+}
+
+run() {
+  local pin=false
+  [ "${1:-}" = --pin ] && { pin=true; shift; }
+  [ "${1:-}" = -- ] && shift
+  [ $# -gt 0 ] || refuse "usage: bench-run [--pin] -- <cmd...>"
+
+  [ -f "$STATE_FILE" ] && refuse "the clock is pinned, by a session measuring by hand or left behind ('profiling-setup status')"
+  case "$(systemctl show -p ActiveState --value hardwood-nightly.service 2>/dev/null || true)" in
+    active|activating) refuse "the nightly job runs" ;;
+  esac
+  local night
+  night="$(secs_to_night)"
+  if [ -n "$night" ] && (( night < NIGHT_MARGIN_MIN * 60 )); then
+    refuse "the nightly job starts in $(( night / 60 )) min"
+  fi
+
+  mkdir -p "$(dirname "$LEASE")"
+  exec 9>> "$LEASE"
+  flock -n 9 || { exec 9>&-; refuse "the lease is held: $(holder | cut -f2)"; }
+  if pgrep -x java > /dev/null; then
+    refuse "a JVM runs: $(ps -eo args= -q "$(pgrep -d, -x java)" | cut -c1-100 | head -2 | tr '\n' ';')"
+  fi
+  if systemctl --user list-units --state=active --plain --no-legend 'hw-build-*' 2>/dev/null | grep -q .; then
+    refuse "a build is under way ('systemctl --user list-units hw-build-*')"
+  fi
+
+  if $pin; then
+    trap 'exit 143' TERM INT
+    sudo -n profiling-setup pin > /dev/null || refuse "the clock could not be pinned"
+    trap 'sudo -n profiling-setup restore > /dev/null && echo "bench-run: clock restored" >&2' EXIT
+    echo "bench-run: clock pinned at $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq) kHz" >&2
+  fi
+
+  local status=0
+  if [ -n "$night" ]; then
+    timeout $(( night - NIGHT_MARGIN_MIN * 60 )) "$@" || status=$?
+    [ "$status" -eq 124 ] && echo "bench-run: stopped, the nightly job is due" >&2
+  else
+    "$@" || status=$?
+  fi
+  return "$status"
+}
+
+case "${1:-}" in
+  --holder) holder ;;
+  --pin|--) run "$@" ;;
+  *) echo "usage: bench-run [--pin] -- <cmd...> | bench-run --holder" >&2; exit 2 ;;
+esac

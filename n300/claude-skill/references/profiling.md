@@ -6,9 +6,9 @@ script's own flags.
 
 ## Before a profiling run
 
-- **Pin the clock** for numbers that must be comparable: `sudo profiling-setup pin`
-  (1.50 GHz, the box's saved calibration), after the idle gate in `SKILL.md`.
-  `perfasm` alone is robust to clock wobble and needs no pin.
+- **Pin the clock** for numbers that must be comparable: `bench-run --pin -- <cmd>`
+  (1.50 GHz, the box's saved calibration; `SKILL.md`). `perfasm` alone is robust to
+  clock wobble and needs no pin, but still runs through `bench-run`.
 - **Kernel frames:** `sudo sysctl -w kernel.perf_event_paranoid=1` (add
   `kernel.kptr_restrict=0` for kernel symbols). Resets at boot.
 - **hsdis** must be in the active JDK's `lib/`, or `perfasm` shows raw addresses.

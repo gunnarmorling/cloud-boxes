@@ -23,14 +23,36 @@ For throughput numbers use `pin`, plus the `perf_event_paranoid` sysctl for
 profilers, rather than `apply`: `apply` turns turbo off, which holds the base clock,
 far below the sustainable clock on a power-limited box such as the N300. An `apply`
 or pin left unrestored leaves every later number slow with nothing in the result
-announcing it; `profiling-setup status` shows it. Calibrate only on an idle box, and
-restore only when no one else is measuring ([04_maintain.md](04_maintain.md) has the idle
-checks).
+announcing it; `profiling-setup status` shows it. Calibrate only on an idle box
+([04_maintain.md](04_maintain.md) has the idle checks).
 
 Profiler recipes and the bottleneck-classification method are in the Claude skill's
 [`references/profiling.md`](../n300/claude-skill/references/profiling.md); the benchmarks
 themselves are documented in the
 [hardwood-benchmarks README](https://github.com/hardwood-hq/hardwood-benchmarks#readme).
+
+## The measurement lease
+
+A box runs one measurement at a time. Every measurement holds the box's lease, a flock on
+the file `/etc/bench-lease` names (`~/nightly/lock`), for its whole length: the nightly
+job, `quick-vs-nightly.sh` of the Hardwood repository, and every command run through
+`/usr/local/bin/bench-run` (source `ansible/roles/bench_host/files/bench-run`, installed
+by the `bench_host` role):
+
+```bash
+bench-run --pin -- <cmd…>   # pin the clock, run, restore the clock
+bench-run -- <cmd…>         # run on the clock as it is
+bench-run --holder          # who holds the lease; nothing while it is free
+```
+
+`bench-run` refuses rather than waits while the lease is held, a JVM runs, an `hw-build`
+build is under way, the clock is pinned, or the nightly job runs or starts within 20 minutes.
+A command still running 20 minutes before the next night is stopped. A measurement of
+several steps runs as one command (a script), so that nothing starts between its steps.
+
+While the lease is held, `hw-build` refuses to start a build, and `profiling-setup apply`,
+`restore`, `pin`, `calibrate` and `verify` refuse unless the holder is their caller or an
+ancestor of it. `profiling-setup status` names the holder.
 
 ## Calibrated clock
 

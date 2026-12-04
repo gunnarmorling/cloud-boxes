@@ -41,12 +41,12 @@ Installed on the box as `/usr/local/sbin/profiling-setup` (source:
 by name — never a copy from a repo checkout.
 
 - `profiling-setup status` — current clock, pin, saved calibration, profiling mode.
-- `sudo profiling-setup pin` — apply the box's saved calibration (1.50 GHz); no
-  90 s calibration needed. Add `sudo sysctl -w kernel.perf_event_paranoid=1` for
-  perfasm.
+- `bench-run --pin -- <cmd>` — run a measurement on the box's saved calibration
+  (1.50 GHz), holding the lease, and restore the clock afterwards. Add
+  `sudo sysctl -w kernel.perf_event_paranoid=1` for perfasm.
 - `sudo profiling-setup guard -- <cmd>` — was the run throttled?
 - `sudo profiling-setup verify [secs]` — does the pin hold under all-core load (default 300 s)?
-- `sudo profiling-setup restore` — revert what `pin`/`apply`/`calibrate --pin` set.
+- `sudo profiling-setup restore` — revert a pin left behind (refuses while someone holds the lease).
 
 Changing the script means editing it in `cloud-boxes` and deploying with Ansible
 (`homelab/02_provision.md`); the container has no Ansible of its own, so either the user
@@ -88,34 +88,47 @@ per experiment round**; anything longer is agreed with the user first.
   run ends; if the projected total exceeds the estimate, kill and re-scope rather than
   wait it out.
 
-## The box is shared — gate, don't just look
+## The box is shared — run measurements through `bench-run`
 
 Other Claude sessions use this box too, often starting a run minutes after the
-last check. Any action with machine-wide effect — `profiling-setup
-pin/apply/calibrate/restore`, a clock pin, `dnf upgrade`, a reboot, switching the
-default JDK — must be **gated** in the same SSH command on an idle check, so it
-aborts instead of printing a warning you read afterwards:
+last check. **Every measurement** (JMH run, A/B, profiler run) is one
+`bench-run [--pin] -- <cmd…>` command, which holds the box's measurement lease for its
+whole length, refuses while anyone else measures or builds, and with `--pin` pins and
+restores the clock ([`homelab/03_benchmark.md`](../../homelab/03_benchmark.md#the-measurement-lease)).
+Put the build of what you measure and every step of an A/B into that one command (a
+script under `~/scratch/<task>`), so nothing starts between them. A long run goes under
+systemd, polled on a log marker:
 
 ```sh
-ssh … 'pgrep -x java >/dev/null && { echo BUSY; ps -eo pid,etime,args | grep [j]ava | cut -c1-200; exit 1; }; <action>'
+ssh … 'sudo -n systemd-run --quiet --collect --uid=build --gid=build --unit=<task> /bin/bash -lc "bench-run --pin -- bash ~/scratch/<task>/run.sh > ~/scratch/<task>/run.log 2>&1; echo DONE \$? >> ~/scratch/<task>/run.log"'
+```
+
+A refusal names who holds the box: report it and stop, never work around it. Don't
+start a JVM on the box outside `bench-run` or `hw-build`, and don't call
+`profiling-setup pin/restore` by hand for a measurement.
+
+Maintenance with machine-wide effect — `profiling-setup calibrate/verify`,
+`dnf upgrade`, a reboot, switching the default JDK — must be **gated** in the same SSH
+command on an idle check, so it aborts instead of printing a warning you read afterwards:
+
+```sh
+ssh … 'h=$(bench-run --holder); [ -n "$h" ] && { echo "LEASE $h"; exit 1; }; pgrep -x java >/dev/null && { echo BUSY; ps -eo pid,etime,args | grep [j]ava | cut -c1-200; exit 1; }; <action>'
 ```
 
 Also look at `who` and recent mtimes in `~/scratch` before a reboot. An idle check
 from earlier in the conversation is stale.
 
 **The nightly regression run** (`hardwood-nightly.timer`, 03:00 Berlin time, up to three hours;
-[`homelab/03_benchmark.md`](../../homelab/03_benchmark.md#nightly-regression-run)) holds `~/nightly/lock`
-while it runs. Don't start a JVM or touch the clock while it does: any JVM outside
-its own service voids that night's results. Check with
-`flock -n ~/nightly/lock true || echo NIGHTLY`, and never delete `~/nightly`.
+[`homelab/03_benchmark.md`](../../homelab/03_benchmark.md#nightly-regression-run)) holds the
+lease (`~/nightly/lock`) while it runs: any JVM outside its own service voids that night's
+results. `bench-run` stops a command 20 minutes before the night; never delete `~/nightly`.
 
 - **Say in chat what you are about to set and why** before changing clock/governor
   state; the user must never reverse-engineer a clock change from a number.
-- **Leave the box as you found it:** record `scaling_max_freq`, governor and
-  `no_turbo` first, `restore` when done, and say what state you left.
-- **Found a pin you didn't set?** Report it and ask — it may be a run in progress.
-- **Busy when you want to restore?** Leave the pin and tell the user; a stale pin
-  is a smaller harm than a corrupted run.
+- **Leave the box as you found it:** `bench-run --pin` restores the clock when its
+  command ends; say what state you left.
+- **Found a pin you didn't set?** `bench-run` refuses under it. Report it and ask — it may
+  be a run in progress.
 - `sudo sysctl -w kernel.perf_event_paranoid=1` (plus `kernel.kptr_restrict=0`)
   needs no ceremony: it touches no clock state and resets at boot.
 

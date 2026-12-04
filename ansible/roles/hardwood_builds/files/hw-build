@@ -15,8 +15,9 @@
 #
 # Integration tests run against Podman through Testcontainers (~/.testcontainers.properties),
 # whose Ryuk removes a test JVM's containers once it has ended. A build refuses to start
-# while the nightly job runs or will start soon, or while profiling-setup holds a pin: a
-# JVM at 03:00 makes the night skip, one during it voids the night.
+# while a measurement holds the box's lease (/etc/bench-lease: the nightly job, bench-run),
+# while the nightly job will start soon, or while profiling-setup holds a pin: a JVM at
+# 03:00 makes the night skip, one during a measurement spoils it.
 set -euo pipefail
 REPO="$HOME/projects/hardwood"
 TREES="$HOME/builds"
@@ -31,7 +32,11 @@ start() {
   [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || refuse "start needs a NAME ([A-Za-z0-9._-]+)"
   [ -d "$REPO/.git" ] || refuse "no clone at $REPO"
   git -C "$REPO" rev-parse -q --verify "refs/heads/$name" > /dev/null || refuse "no branch $name pushed to $REPO"
-  if [ -e "$HOME/nightly/lock" ] && ! flock -n "$HOME/nightly/lock" true; then refuse "the nightly job runs"; fi
+  local lease
+  lease="$(cat /etc/bench-lease 2>/dev/null || echo "$HOME/nightly/lock")"
+  if [ -e "$lease" ] && ! flock -n "$lease" true; then
+    refuse "a measurement holds the box's lease: $(bench-run --holder 2>/dev/null | cut -f2 | grep . || echo "the nightly job")"
+  fi
   [ -f /run/profiling-setup.state ] && refuse "profiling-setup holds a pin or apply ('profiling-setup status')"
   local next
   next="$(systemctl show -p NextElapseUSecRealtime --value hardwood-nightly.timer 2>/dev/null || true)"

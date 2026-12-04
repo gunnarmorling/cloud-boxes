@@ -15,7 +15,7 @@ it:
 who                                          # foreign SSH sessions?
 pgrep -a java && echo BUSY                   # any JVM = someone is measuring or building
 profiling-setup status | tail -1             # "profiling mode active" = a pin or apply holds
-flock -n ~/nightly/lock true || echo NIGHTLY # the nightly job runs (on a nightly box)
+bench-run --holder                           # a measurement holds the lease (03_benchmark.md)
 ```
 
 ## Fedora packages and kernel

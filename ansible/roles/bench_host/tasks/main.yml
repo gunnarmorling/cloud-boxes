@@ -1,4 +1,5 @@
-# Host-level measurement control for benchmarking boxes: profiling-setup pins the clock,
+# Host-level measurement control for benchmarking boxes: bench-run gives one measurement the
+# box to itself, profiling-setup pins the clock,
 # unlocks the PMU and quiets background timers for one session, then restores
 # them. Installed system-wide so every session on the host runs the same copy
 # against the same saved state (/run/profiling-setup.state) and the host's own
@@ -9,6 +10,32 @@
   copy:
     src: profiling-setup
     dest: /usr/local/sbin/profiling-setup
+    mode: "0755"
+
+# The box's measurement lease: one flock that every measurement holds for its whole length
+# (bench-run, nightly.sh, quick-vs-nightly.sh), and that hw-build and profiling-setup respect
+# (homelab/03_benchmark.md#the-measurement-lease). It is the nightly job's lock, which that job
+# and quick-vs-nightly.sh take themselves; /etc/bench-lease names it for the scripts that don't.
+- name: Have the lease's directory
+  file:
+    path: "/home/{{ user }}/nightly"
+    state: directory
+    mode: "0700"
+    owner: "{{ user }}"
+
+- name: Name the lease
+  become: true
+  copy:
+    content: "/home/{{ user }}/nightly/lock\n"
+    dest: /etc/bench-lease
+    mode: "0644"
+
+- name: Have bench-run
+  become: true
+  become_user: root
+  copy:
+    src: bench-run
+    dest: /usr/local/bin/bench-run
     mode: "0755"
 
 # A box whose CPU ignores its frequency driver's limits gets kernel arguments that select
