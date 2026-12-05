@@ -48,6 +48,7 @@ removes a test JVM's containers about 10 s after the JVM has ended.
 
 A JVM on the box at 03:00 makes the nightly job skip the night, and one during the night
 voids it; an s3proxy container is such a JVM, and a build spoils any other measurement in the
-same way. `hw-build start` therefore refuses while a measurement holds the box's lease
-([03_benchmark.md](03_benchmark.md#the-measurement-lease)), within 20 minutes of the nightly
+same way. A build therefore holds the box's lease shared
+([03_benchmark.md](03_benchmark.md#the-measurement-lease)): `hw-build start` refuses while a
+measurement holds it, and no measurement starts while a build runs. It also refuses within 20 minutes of the nightly
 timer's next start, and while `profiling-setup` holds a pin or `apply`.

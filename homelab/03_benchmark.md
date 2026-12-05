@@ -35,7 +35,8 @@ themselves are documented in the
 
 A box runs one measurement at a time. Every measurement holds the box's lease, a flock on
 the file `/etc/bench-lease` names (`~/nightly/lock`), for its whole length: the nightly
-job, `quick-vs-nightly.sh` of the Hardwood repository, and every command run through
+job, `quick-vs-nightly.sh` of the Hardwood repository, `profiling-setup calibrate` and
+`verify`, and every command run through
 `/usr/local/bin/bench-run` (source `ansible/roles/bench_host/files/bench-run`, installed
 by the `bench_host` role):
 
@@ -45,14 +46,17 @@ bench-run -- <cmd…>         # run on the clock as it is
 bench-run --holder          # who holds the lease; nothing while it is free
 ```
 
-`bench-run` refuses rather than waits while the lease is held, a JVM runs, an `hw-build`
-build is under way, the clock is pinned, or the nightly job runs or starts within 20 minutes.
+`bench-run` refuses rather than waits while the lease is held, a JVM runs, the clock is
+pinned, or the nightly job runs or starts within 20 minutes.
 A command still running 20 minutes before the next night is stopped. A measurement of
 several steps runs as one command (a script), so that nothing starts between its steps.
 
-While the lease is held, `hw-build` refuses to start a build, and `profiling-setup apply`,
-`restore`, `pin`, `calibrate` and `verify` refuse unless the holder is their caller or an
-ancestor of it. `profiling-setup status` names the holder.
+`profiling-setup calibrate` and `verify` load every core for minutes, so they hold the lease
+too, unless their caller already does. An `hw-build` build holds it shared: builds run side by
+side, but none starts while a measurement holds the lease, and no measurement starts while a
+build runs. While the lease is held, `profiling-setup apply`, `restore`, `pin`, `calibrate`
+and `verify` refuse unless the holder is their caller or an ancestor of it.
+`profiling-setup status` names the holder.
 
 ## Calibrated clock
 

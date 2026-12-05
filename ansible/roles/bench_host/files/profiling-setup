@@ -540,19 +540,27 @@ verify() {   # [secs] [--clock GHz]
 }
 
 # The box's measurement lease (bench-run): while a measurement holds it, only that measurement
-# changes the clock. A caller belongs to it when one of its ancestors has the lease open.
-lease_check() {
+# changes the clock, and while builds hold it shared, nothing does. A caller belongs to the
+# holder when one of its ancestors has the lease open. calibrate and verify load every core
+# for minutes: they are measurements, and hold the lease themselves unless their caller does.
+lease_take() {   # command
     [[ -r "${LEASE_CONF}" ]] || return 0
     local lease pid
     lease="$(realpath "$(cat "${LEASE_CONF}")" 2>/dev/null)" || return 0
     [[ -e "${lease}" ]] || return 0   # never create it as root: its owner could no longer open it
-    flock -n "${lease}" true 2>/dev/null && return 0
     pid=$$
     while [[ "${pid}" -gt 1 ]]; do
         if find "/proc/${pid}/fd" -mindepth 1 -maxdepth 1 -lname "${lease}" 2>/dev/null | grep -q .; then return 0; fi
         pid="$(awk '{ print $4 }' "/proc/${pid}/stat" 2>/dev/null || echo 1)"
     done
-    echo "A measurement holds the box's lease (${lease}): $(bench-run --holder | cut -f2). Try again when it has finished." >&2
+    # Held until this process and everything it started (the load loops) have ended.
+    exec 7>>"${lease}"
+    if flock -n 7; then
+        [[ "$1" == calibrate || "$1" == verify ]] || exec 7>&-
+        return 0
+    fi
+    exec 7>&-
+    echo "The box's lease (${lease}) is held: $(bench-run --holder | cut -f2). Try again when it is free." >&2
     exit 1
 }
 
@@ -564,7 +572,7 @@ case "${1:-status}" in
         if [[ ${EUID} -eq 0 ]]; then
             exec 8>"${LOCK_FILE}"
             flock -n 8 || { echo "Another profiling-setup command is running (it holds ${LOCK_FILE}); try again when it has finished." >&2; exit 1; }
-            lease_check
+            lease_take "$1"
         fi ;;
 esac
 

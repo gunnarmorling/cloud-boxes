@@ -14,29 +14,29 @@
 #                                        (1 if it ended without an EXIT line)
 #
 # Integration tests run against Podman through Testcontainers (~/.testcontainers.properties),
-# whose Ryuk removes a test JVM's containers once it has ended. A build refuses to start
-# while a measurement holds the box's lease (/etc/bench-lease: the nightly job, bench-run),
-# while the nightly job will start soon, or while profiling-setup holds a pin: a JVM at
-# 03:00 makes the night skip, one during a measurement spoils it.
+# whose Ryuk removes a test JVM's containers once it has ended. A build holds the box's
+# measurement lease (/etc/bench-lease) shared, so it refuses while a measurement (the nightly
+# job, bench-run) holds it and no measurement starts beside it; it also refuses while the
+# nightly job will start soon or profiling-setup holds a pin: a JVM at 03:00 makes the night
+# skip, one during a measurement spoils it.
 set -euo pipefail
 REPO="$HOME/projects/hardwood"
+# The box's measurement lease (bench-run): a build holds it shared, a measurement exclusively.
+LEASE="$(cat /etc/bench-lease 2>/dev/null || echo "$HOME/nightly/lock")"
 TREES="$HOME/builds"
 LOGS="$HOME/scratch/builds"
 TIMEOUT_S=300
 NIGHT_MARGIN_MIN=20
 
 refuse() { echo "hw-build: $*" >&2; exit 1; }
+lease_holder() { echo "a measurement holds the box's lease: $(bench-run --holder 2>/dev/null | cut -f2 | grep . || echo "the nightly job")"; }
 
 start() {
   local name="${1:-}"
   [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || refuse "start needs a NAME ([A-Za-z0-9._-]+)"
   [ -d "$REPO/.git" ] || refuse "no clone at $REPO"
   git -C "$REPO" rev-parse -q --verify "refs/heads/$name" > /dev/null || refuse "no branch $name pushed to $REPO"
-  local lease
-  lease="$(cat /etc/bench-lease 2>/dev/null || echo "$HOME/nightly/lock")"
-  if [ -e "$lease" ] && ! flock -n "$lease" true; then
-    refuse "a measurement holds the box's lease: $(bench-run --holder 2>/dev/null | cut -f2 | grep . || echo "the nightly job")"
-  fi
+  if [ -e "$LEASE" ] && ! flock -s -n "$LEASE" true; then refuse "$(lease_holder)"; fi
   [ -f /run/profiling-setup.state ] && refuse "profiling-setup holds a pin or apply ('profiling-setup status')"
   local next
   next="$(systemctl show -p NextElapseUSecRealtime --value hardwood-nightly.timer 2>/dev/null || true)"
@@ -59,6 +59,11 @@ run() {   # LOG NAME maven args...
   mkdir -p "$TREES"
   exec 9> "$TREES/$name.lock"
   flock 9
+  # Held shared until the build and everything it started have ended; a measurement that
+  # took the lease while this build waited for its NAME's lock makes it refuse.
+  mkdir -p "$(dirname "$LEASE")"
+  exec 8>> "$LEASE"
+  if ! flock -s -n 8; then echo "hw-build: $(lease_holder)" > "$log"; echo "EXIT 1 0s" >> "$log"; return; fi
   s=$(date +%s)
   {
     if [ -d "$tree" ]; then

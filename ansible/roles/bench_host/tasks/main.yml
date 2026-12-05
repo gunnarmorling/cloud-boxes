@@ -12,8 +12,9 @@
     dest: /usr/local/sbin/profiling-setup
     mode: "0755"
 
-# The box's measurement lease: one flock that every measurement holds for its whole length
-# (bench-run, nightly.sh, quick-vs-nightly.sh), and that hw-build and profiling-setup respect
+# The box's measurement lease: one flock that every measurement holds exclusively for its whole
+# length (bench-run, nightly.sh, quick-vs-nightly.sh, profiling-setup calibrate and verify) and
+# every hw-build build holds shared
 # (homelab/03_benchmark.md#the-measurement-lease). It is the nightly job's lock, which that job
 # and quick-vs-nightly.sh take themselves; /etc/bench-lease names it for the scripts that don't.
 - name: Have the lease's directory
@@ -22,6 +23,16 @@
     state: directory
     mode: "0700"
     owner: "{{ user }}"
+
+# Created here as the user, so profiling-setup, which runs as root, finds it and never creates it.
+- name: Have the lease
+  file:
+    path: "/home/{{ user }}/nightly/lock"
+    state: touch
+    owner: "{{ user }}"
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
 
 - name: Name the lease
   become: true

@@ -7,21 +7,21 @@
 #   bench-run --holder              print "PID<TAB>what" of the lease's holder, nothing if free
 #
 # The lease is one flock on a file whose path /etc/bench-lease names. Every measurement
-# holds it for its whole length: the nightly job (nightly.sh), quick-vs-nightly.sh and
-# every command run through bench-run. hw-build refuses while it is held, and
-# profiling-setup refuses to change the clock under a holder that is not its caller.
+# holds it exclusively for its whole length: the nightly job (nightly.sh),
+# quick-vs-nightly.sh, profiling-setup calibrate and verify, and every command run through
+# bench-run. hw-build holds it shared for each build, so builds run side by side but never
+# beside a measurement. profiling-setup refuses to change the clock under a holder that is
+# not its caller.
 #
 # bench-run refuses rather than waits when: the clock is pinned (someone measures by hand,
 # or left a pin), a nightly run is due within NIGHT_MARGIN_MIN or running, the lease is
-# held, a JVM runs, or a build is under way. A command still running when the next night
-# is due is stopped, so a measurement never costs a night.
+# held (by a measurement or a build), or a JVM runs. A command still running when the next
+# night is due is stopped, so a measurement never costs a night.
 set -euo pipefail
 
 LEASE="${BENCH_LEASE:-$(cat /etc/bench-lease 2>/dev/null || true)}"
 [ -n "$LEASE" ] || LEASE="$HOME/nightly/lock"
 STATE_FILE=/run/profiling-setup.state
-# A system unit run as the user (sudo systemd-run --uid) has no user bus address of its own.
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 NIGHT_MARGIN_MIN=20
 
 refuse() { echo "bench-run: $*" >&2; exit 1; }
@@ -43,7 +43,10 @@ holder() {
   flock -n "$LEASE" true 2>/dev/null && return 0
   local pid unit
   pid="$(holder_pids | head -1)"
-  [ -n "$pid" ] || { printf '?\tunknown (not visible to %s)\n' "$(id -un)"; return 0; }
+  if [ -z "$pid" ]; then   # a root holder's descriptors are hidden: name profiling-setup if it runs
+    pid="$(pgrep -f '^(/usr/bin/)?bash /usr/local/sbin/profiling-setup ' | head -1 || true)"
+    [ -n "$pid" ] || { printf '?\tunknown (not visible to %s)\n' "$(id -un)"; return 0; }
+  fi
   unit="$(sed -n 's|^0::.*/||p' "/proc/$pid/cgroup" 2>/dev/null || true)"
   printf '%s\t%s (%s)\n' "$pid" "$(ps -o args= -p "$pid" | cut -c1-100)" "${unit:-?}"
 }
@@ -77,9 +80,6 @@ run() {
   flock -n 9 || { exec 9>&-; refuse "the lease is held: $(holder | cut -f2)"; }
   if pgrep -x java > /dev/null; then
     refuse "a JVM runs: $(ps -eo args= -q "$(pgrep -d, -x java)" | cut -c1-100 | head -2 | tr '\n' ';')"
-  fi
-  if systemctl --user list-units --state=active --plain --no-legend 'hw-build-*' 2>/dev/null | grep -q .; then
-    refuse "a build is under way ('systemctl --user list-units hw-build-*')"
   fi
 
   if $pin; then
