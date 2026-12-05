@@ -13,3 +13,25 @@
      - stress-ng
      # Capstone backend for building hsdis (homelab/02_provision.md §2)
      - capstone-devel
+     # GraalVM native-image's C toolchain; Oracle GraalVM's G1 links libstdc++ and zlib
+     # statically
+     - gcc
+     - glibc-devel
+     - zlib-ng-compat-devel
+     - libstdc++-devel
+     - libstdc++-static
+
+- name: Have the DuckDB CLI's directory
+  become: true
+  file:
+    path: /opt/duckdb-{{ duckdb_version }}
+    state: directory
+    mode: "0755"
+
+- name: Have the DuckDB CLI
+  become: true
+  ansible.builtin.unarchive:
+    src: https://github.com/duckdb/duckdb/releases/download/v{{ duckdb_version }}/duckdb-cli-linux-amd64.tar.gz
+    dest: /opt/duckdb-{{ duckdb_version }}
+    remote_src: true
+    creates: /opt/duckdb-{{ duckdb_version }}/duckdb

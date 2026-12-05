@@ -1,0 +1,4 @@
+---
+# Version of the DuckDB CLI installed under /opt/duckdb-<version>, the native engine
+# Hardwood's engine comparisons run against.
+duckdb_version: "2.0.1"
