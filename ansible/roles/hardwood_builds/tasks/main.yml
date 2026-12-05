@@ -52,6 +52,14 @@
   args:
     creates: /home/{{ user }}/projects/hardwood/.git
 
+# hw-build runs each build under the box's measurement lease (bench_host's bench-lease).
+- name: Have bench-lease
+  become: true
+  copy:
+    src: "{{ role_path }}/../bench_host/files/bench-lease"
+    dest: /usr/local/bin/bench-lease
+    mode: "0755"
+
 - name: Have hw-build
   become: true
   copy:

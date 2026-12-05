@@ -1,5 +1,5 @@
-# Host-level measurement control for benchmarking boxes: bench-run gives one measurement the
-# box to itself, profiling-setup pins the clock,
+# Host-level measurement control for benchmarking boxes: bench-lease gives one measurement
+# the box to itself, profiling-setup pins the clock,
 # unlocks the PMU and quiets background timers for one session, then restores
 # them. Installed system-wide so every session on the host runs the same copy
 # against the same saved state (/run/profiling-setup.state) and the host's own
@@ -13,10 +13,9 @@
     mode: "0755"
 
 # The box's measurement lease: one flock that every measurement holds exclusively for its whole
-# length (bench-run, nightly.sh, quick-vs-nightly.sh, profiling-setup calibrate and verify) and
-# every hw-build build holds shared
-# (homelab/03_benchmark.md#the-measurement-lease). It is the nightly job's lock, which that job
-# and quick-vs-nightly.sh take themselves; /etc/bench-lease names it for the scripts that don't.
+# length and every hw-build build holds shared (homelab/03_benchmark.md#the-measurement-lease).
+# It is the nightly job's lock, which that job and quick-vs-nightly.sh take themselves;
+# /etc/bench-lease names it for bench-lease, through which everything else takes it.
 - name: Have the lease's directory
   file:
     path: "/home/{{ user }}/nightly"
@@ -41,13 +40,19 @@
     dest: /etc/bench-lease
     mode: "0644"
 
-- name: Have bench-run
+- name: Have bench-lease
   become: true
   become_user: root
   copy:
-    src: bench-run
-    dest: /usr/local/bin/bench-run
+    src: bench-lease
+    dest: /usr/local/bin/bench-lease
     mode: "0755"
+
+- name: Have no bench-run, which bench-lease run replaced
+  become: true
+  file:
+    path: /usr/local/bin/bench-run
+    state: absent
 
 # A box whose CPU ignores its frequency driver's limits gets kernel arguments that select
 # a driver it follows: bench_kernel_args on its line in hosts.homelab (ryzen-9950x:

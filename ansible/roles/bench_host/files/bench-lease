@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# bench-lease — the box's measurement lease: one flock that a measurement holds exclusively
+# and a build holds shared, for its whole length. Installed as /usr/local/bin/bench-lease by
+# the `bench_host` and `hardwood_builds` Ansible roles (homelab/03_benchmark.md).
+#
+#   bench-lease run [--shared] [--pin] -- <cmd...>
+#                               take the lease, run <cmd>, release it; --pin (exclusive only)
+#                               pins the clock first and restores it afterwards
+#   bench-lease ready [--shared]
+#                               would `run` start now? Prints the reason when not.
+#   bench-lease check [--shared]
+#                               is the lock free for this mode? Prints the holder when not.
+#   bench-lease held-by-caller  does the caller, or one of its ancestors, hold the lease?
+#   bench-lease holder          prints "PID<TAB>what" of the holder, nothing while it is free
+#
+# The lease is the file /etc/bench-lease names (on a box without it, ~/nightly/lock), which
+# is the nightly job's lock: nightly.sh of hardwood-benchmarks and quick-vs-nightly.sh of
+# Hardwood take it with flock themselves, the file being the contract with them. Every other
+# user goes through this script: bench-lease run for ad hoc measurements, hw-build for each
+# build (shared), profiling-setup for calibrate and verify (and to refuse pin, apply and
+# restore under a holder that is not its caller).
+#
+# `run` refuses rather than waits when: the lease is held (exclusively, or by anyone for an
+# exclusive run), the clock is pinned, the nightly job runs or starts within
+# NIGHT_MARGIN_MIN, or (exclusive only) a JVM runs. A command still running when the next
+# night is due is stopped, so nothing costs a night. A `run` whose caller already holds the
+# lease runs its command inside that holding.
+set -euo pipefail
+
+LEASE="${BENCH_LEASE:-$(cat /etc/bench-lease 2>/dev/null || true)}"
+[ -n "$LEASE" ] || LEASE="$HOME/nightly/lock"
+STATE_FILE=/run/profiling-setup.state
+NIGHT_MARGIN_MIN=20
+
+refuse() { echo "bench-lease: $*" >&2; exit 1; }
+
+# Root may not create the file: its owner could no longer open it.
+may_open() { [ -e "$LEASE" ] || [ "$EUID" -ne 0 ]; }
+
+# The processes with the lease open: its holder and the children that inherited the open file.
+# /proc/locks names the process that took the lock, often a flock(1) long gone.
+holder_pids() {
+  [ -e "$LEASE" ] || return 0
+  local lease fd
+  lease="$(realpath "$LEASE")"
+  for fd in /proc/[0-9]*/fd/*; do
+    if [ "$(readlink "$fd" 2>/dev/null)" = "$lease" ]; then fd="${fd#/proc/}"; echo "${fd%%/*}"; fi
+  done | sort -un
+}
+
+holder() {
+  [ -e "$LEASE" ] || return 0
+  flock -n "$LEASE" true 2>/dev/null && return 0
+  local pid unit
+  pid="$(holder_pids | head -1)"
+  if [ -z "$pid" ]; then   # a root holder's descriptors are hidden: name profiling-setup if it runs
+    pid="$(pgrep -f '^(/usr/bin/)?bash /usr/local/sbin/profiling-setup ' | head -1 || true)"
+    [ -n "$pid" ] || { printf '?\tunknown (not visible to %s)\n' "$(id -un)"; return 0; }
+  fi
+  unit="$(sed -n 's|^0::.*/||p' "/proc/$pid/cgroup" 2>/dev/null || true)"
+  printf '%s\t%s (%s)\n' "$pid" "$(ps -o args= -p "$pid" | cut -c1-100)" "${unit:-?}"
+}
+
+held_by_caller() {
+  [ -e "$LEASE" ] || return 1
+  local lease pid=$$
+  lease="$(realpath "$LEASE")"
+  while [ "$pid" -gt 1 ]; do
+    if find "/proc/$pid/fd" -mindepth 1 -maxdepth 1 -lname "$lease" 2>/dev/null | grep -q .; then return 0; fi
+    pid="$(awk '{ print $4 }' "/proc/$pid/stat" 2>/dev/null || echo 1)"
+  done
+  return 1
+}
+
+# The lock alone, without taking it. $1: -s for shared, empty for exclusive.
+check() {
+  [ -e "$LEASE" ] || return 0
+  flock -n ${1:+"$1"} "$LEASE" true 2>/dev/null && return 0
+  echo "bench-lease: the lease is held: $(holder | cut -f2)" >&2
+  return 1
+}
+
+# Seconds until the nightly job's next start, empty on a box without one.
+secs_to_night() {
+  local next
+  next="$(systemctl show -p NextElapseUSecRealtime --value hardwood-nightly.timer 2>/dev/null || true)"
+  [ -n "$next" ] && [ "$next" != n/a ] || return 0
+  echo $(( $(date -d "$next" +%s) - $(date +%s) ))
+}
+
+# The box state `run` needs besides the lock.
+box_ready() {
+  [ -f "$STATE_FILE" ] && refuse "the clock is pinned, by a session measuring by hand or left behind ('profiling-setup status')"
+  case "$(systemctl show -p ActiveState --value hardwood-nightly.service 2>/dev/null || true)" in
+    active|activating) refuse "the nightly job runs" ;;
+  esac
+  local night
+  night="$(secs_to_night)"
+  if [ -n "$night" ] && (( night < NIGHT_MARGIN_MIN * 60 )); then
+    refuse "the nightly job starts in $(( night / 60 )) min"
+  fi
+  return 0
+}
+
+no_jvm() {
+  if pgrep -x java > /dev/null; then
+    refuse "a JVM runs: $(ps -eo args= -q "$(pgrep -d, -x java)" | cut -c1-100 | head -2 | tr '\n' ';')"
+  fi
+}
+
+ready() {
+  local mode=""
+  [ "${1:-}" = --shared ] && mode=-s
+  check "$mode" || exit 1
+  box_ready
+  [ -n "$mode" ] || no_jvm
+}
+
+run() {
+  local mode="" pin=false
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --shared) mode=-s ;;
+      --pin) pin=true ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [ $# -gt 0 ] || refuse "usage: bench-lease run [--shared] [--pin] -- <cmd...>"
+  [ -n "$mode" ] && $pin && refuse "--pin needs the lease exclusively"
+  held_by_caller && exec "$@"
+
+  may_open || refuse "no lease file $LEASE (the bench_host role creates it)"
+  mkdir -p "$(dirname "$LEASE")"
+  exec 9>> "$LEASE"
+  flock -n $mode 9 || { exec 9>&-; refuse "the lease is held: $(holder | cut -f2)"; }
+  box_ready
+  [ -n "$mode" ] || no_jvm
+
+  if $pin; then
+    trap 'exit 143' TERM INT
+    sudo -n profiling-setup pin > /dev/null || refuse "the clock could not be pinned"
+    trap 'sudo -n profiling-setup restore > /dev/null && echo "bench-lease: clock restored" >&2' EXIT
+    echo "bench-lease: clock pinned at $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq) kHz" >&2
+  fi
+
+  local night status=0
+  night="$(secs_to_night)"
+  if [ -n "$night" ]; then
+    timeout $(( night - NIGHT_MARGIN_MIN * 60 )) "$@" || status=$?
+    [ "$status" -eq 124 ] && echo "bench-lease: stopped, the nightly job is due" >&2
+  else
+    "$@" || status=$?
+  fi
+  return "$status"
+}
+
+case "${1:-}" in
+  run) shift; run "$@" ;;
+  ready) shift; ready "$@" ;;
+  check) shift; check "$([ "${1:-}" = --shared ] && echo -s)" ;;
+  held-by-caller) held_by_caller ;;
+  holder) holder ;;
+  *) echo "usage: bench-lease run [--shared] [--pin] -- <cmd...> | ready [--shared] | check [--shared] | held-by-caller | holder" >&2; exit 2 ;;
+esac

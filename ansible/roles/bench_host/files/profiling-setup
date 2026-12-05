@@ -55,7 +55,6 @@ set -euo pipefail
 STATE_FILE="${PROFILING_SETUP_STATE:-/run/profiling-setup.state}"
 CONF_FILE="${PROFILING_SETUP_CONF:-/etc/profiling-setup.conf}"   # written by `calibrate --save`
 LOCK_FILE="${PROFILING_SETUP_LOCK:-/run/profiling-setup.lock}"   # held by every command that changes state
-LEASE_CONF=/etc/bench-lease   # names the box's measurement lease (bench-run)
 PARANOID_PROFILE="${PARANOID:-1}"   # 1 = own-process incl. kernel frames; 0 = also unprivileged system-wide
 GOV_GLOB=/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
 
@@ -469,7 +468,7 @@ status() {
     command -v systemctl >/dev/null 2>&1 && echo "active timers       : $(for t in ${QUIET_TIMERS}; do systemctl is-active --quiet "${t}" && printf '%s ' "${t}"; done)"
     echo "scaling_max_freq    : $(freq_ceiling_khz) (hardware max $(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null))"
     if [[ -r "${CONF_FILE}" ]]; then echo "saved calibration   : PIN_KHZ=$(conf_value PIN_KHZ), calibrated $(conf_value CALIBRATED)"; else echo "saved calibration   : none (${CONF_FILE})"; fi
-    command -v bench-run >/dev/null 2>&1 && echo "measurement lease   : $(bench-run --holder | cut -f2 | grep . || echo free)"
+    command -v bench-lease >/dev/null 2>&1 && echo "measurement lease   : $(bench-lease holder | cut -f2 | grep . || echo free)"
     if [[ -f "${STATE_FILE}" ]]; then echo "(profiling mode active — saved state: ${STATE_FILE})"; else echo "(not in profiling mode)"; fi
 }
 
@@ -539,40 +538,28 @@ verify() {   # [secs] [--clock GHz]
     return "${a}"
 }
 
-# The box's measurement lease (bench-run): while a measurement holds it, only that measurement
-# changes the clock, and while builds hold it shared, nothing does. A caller belongs to the
-# holder when one of its ancestors has the lease open. calibrate and verify load every core
-# for minutes: they are measurements, and hold the lease themselves unless their caller does.
-lease_take() {   # command
-    [[ -r "${LEASE_CONF}" ]] || return 0
-    local lease pid
-    lease="$(realpath "$(cat "${LEASE_CONF}")" 2>/dev/null)" || return 0
-    [[ -e "${lease}" ]] || return 0   # never create it as root: its owner could no longer open it
-    pid=$$
-    while [[ "${pid}" -gt 1 ]]; do
-        if find "/proc/${pid}/fd" -mindepth 1 -maxdepth 1 -lname "${lease}" 2>/dev/null | grep -q .; then return 0; fi
-        pid="$(awk '{ print $4 }' "/proc/${pid}/stat" 2>/dev/null || echo 1)"
-    done
-    # Held until this process and everything it started (the load loops) have ended.
-    exec 7>>"${lease}"
-    if flock -n 7; then
-        [[ "$1" == calibrate || "$1" == verify ]] || exec 7>&-
-        return 0
-    fi
-    exec 7>&-
-    echo "The box's lease (${lease}) is held: $(bench-run --holder | cut -f2). Try again when it is free." >&2
-    exit 1
+# The box's measurement lease (bench-lease): calibrate and verify load every core for minutes,
+# so they run under the lease, unless their caller holds it already; apply, restore and pin
+# refuse while someone other than their caller holds it.
+lease_gate() {   # command args...
+    command -v bench-lease >/dev/null 2>&1 || return 0
+    bench-lease held-by-caller && return 0
+    case "$1" in
+        calibrate|verify) exec bench-lease run -- "$0" "$@" ;;
+        *) bench-lease check || exit 1 ;;
+    esac
 }
 
 # One state-changing command at a time: a calibrate or verify under way would otherwise have
 # its clock changed under it, and would put back a state that another command has since changed.
 # The lock is held until this process and everything it started (the load loops) have ended.
+# The lease first: calibrate and verify start again under it, before taking the lock below.
 case "${1:-status}" in
     apply|restore|pin|calibrate|verify)
         if [[ ${EUID} -eq 0 ]]; then
+            lease_gate "$@"
             exec 8>"${LOCK_FILE}"
             flock -n 8 || { echo "Another profiling-setup command is running (it holds ${LOCK_FILE}); try again when it has finished." >&2; exit 1; }
-            lease_take "$1"
         fi ;;
 esac
 

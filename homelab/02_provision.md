@@ -56,7 +56,7 @@ by default, its name in hardwood-benchmark-results.
 
    | Group | Roles | Installs |
    | --- | --- | --- |
-   | `benchmarking` | `bench_tools`, `bench_host` | `perf` (JMH perf* profilers), `kernel-tools` (cpupower + turbostat), `stress-ng`, `capstone-devel` (for hsdis, §2), the C toolchain GraalVM's native-image links with (`gcc`, `glibc-devel`, `zlib-ng-compat-devel`, `libstdc++-devel`, `libstdc++-static`), the DuckDB CLI under `/opt/duckdb-<version>`, `/usr/local/sbin/profiling-setup` and `/usr/local/bin/bench-run` ([03_benchmark.md](03_benchmark.md)); the box's `bench_kernel_args`, from its next boot |
+   | `benchmarking` | `bench_tools`, `bench_host` | `perf` (JMH perf* profilers), `kernel-tools` (cpupower + turbostat), `stress-ng`, `capstone-devel` (for hsdis, §2), the C toolchain GraalVM's native-image links with (`gcc`, `glibc-devel`, `zlib-ng-compat-devel`, `libstdc++-devel`, `libstdc++-static`), the DuckDB CLI under `/opt/duckdb-<version>`, `/usr/local/sbin/profiling-setup` and `/usr/local/bin/bench-lease` ([03_benchmark.md](03_benchmark.md)); the box's `bench_kernel_args`, from its next boot |
    | `hardwood_nightly` (implies `benchmarking`) | `hardwood_nightly` | the timer of Hardwood's nightly regression run under the box's name ([03_benchmark.md](03_benchmark.md#nightly-regression-run)) |
    | `hardwood_builds` | `hardwood_builds` | Podman, the clone `~/projects/hardwood` that takes pushes, and `hw-build` ([05_builds.md](05_builds.md)) |
    | `docker` | `docker` | Docker. Not for a box in `benchmarking`: its always-on daemon works against the quiet measurement environment a benchmarking box needs, and the playbook fails on a box in both. |

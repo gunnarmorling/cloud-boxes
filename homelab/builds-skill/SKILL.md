@@ -57,7 +57,7 @@ with `$SSH hw-build wait "$LOG" 120` until it prints the `EXIT` line.
 ## When to build in the container instead
 
 - `hw-build start` refuses (exits 1 with a reason) while a measurement holds the box's
-  lease (the nightly run, a quick-vs-nightly run, any `bench-run`), within 20 minutes of the
+  lease (the nightly run, a quick-vs-nightly run, any `bench-lease run`), within 20 minutes of the
   nightly start (03:00 Berlin) and while `profiling-setup` holds a pin. Don't work around it: build in the container and say so.
 - The box doesn't answer (powered off, network): build in the container and say so.
 - Timing the build or the test suite for the container's sake.
