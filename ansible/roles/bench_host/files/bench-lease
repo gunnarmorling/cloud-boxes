@@ -145,11 +145,15 @@ run() {
     echo "bench-lease: clock pinned at $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq) kHz" >&2
   fi
 
-  local night status=0
+  local night limit status=0
   night="$(secs_to_night)"
   if [ -n "$night" ]; then
-    timeout $(( night - NIGHT_MARGIN_MIN * 60 )) "$@" || status=$?
-    [ "$status" -eq 124 ] && echo "bench-lease: stopped, the nightly job is due" >&2
+    # 124 is also what the command itself returns when a timeout of its own ends it (as
+    # hw-build's does), so only a run that lasted the whole allowance was stopped here.
+    limit=$(( night - NIGHT_MARGIN_MIN * 60 ))
+    SECONDS=0
+    timeout "$limit" "$@" || status=$?
+    [ "$status" -eq 124 ] && [ "$SECONDS" -ge "$limit" ] && echo "bench-lease: stopped, the nightly job is due" >&2
   else
     "$@" || status=$?
   fi
