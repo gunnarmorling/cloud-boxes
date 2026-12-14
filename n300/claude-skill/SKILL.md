@@ -96,11 +96,13 @@ last check. **Every measurement** (JMH run, A/B, profiler run) is one
 whole length, refuses while anyone else measures or builds, and with `--pin` pins and
 restores the clock ([`homelab/03_benchmark.md`](../../homelab/03_benchmark.md#the-measurement-lease)).
 Put the build of what you measure and every step of an A/B into that one command (a
-script under `~/scratch/<task>`), so nothing starts between them. A long run goes under
-systemd, polled on a log marker:
+script under `~/scratch/<task>`), so nothing starts between them. Label every run with
+`--owner claude:$CLAUDE_CODE_SESSION_ID:<task>`, expanded in the container (outside the remote
+command's single quotes), so `bench-lease holder` names this session to whoever finds the run.
+A long run goes under systemd, polled on a log marker:
 
 ```sh
-ssh … 'sudo -n systemd-run --quiet --collect --uid=build --gid=build --unit=<task> /bin/bash -lc "bench-lease run --pin -- bash ~/scratch/<task>/run.sh > ~/scratch/<task>/run.log 2>&1; echo DONE \$? >> ~/scratch/<task>/run.log"'
+ssh … 'sudo -n systemd-run --quiet --collect --uid=build --gid=build --unit=<task> /bin/bash -lc "bench-lease run --pin --owner claude:'"$CLAUDE_CODE_SESSION_ID"':<task> -- bash ~/scratch/<task>/run.sh > ~/scratch/<task>/run.log 2>&1; echo DONE \$? >> ~/scratch/<task>/run.log"'
 ```
 
 A refusal names who holds the box: report it and stop, never work around it. Don't

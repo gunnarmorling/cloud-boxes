@@ -32,7 +32,8 @@ BOX=build@ryzen-9950x; KEY=/workspace/_tmp/ryzen-9950x-claude
 SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes $BOX"
 NAME=$(basename "$(git rev-parse --show-toplevel)")        # one name per checkout or worktree
 <skill dir>/scripts/push-tree "$BOX" "$KEY" "$NAME"         # from the checkout to build
-LOG=$($SSH hw-build start "$NAME" verify -DskipITs)         # Maven's arguments, as for ./mvnw
+OWNER="claude:$CLAUDE_CODE_SESSION_ID:$NAME"                # names this session in `bench-lease holder`
+LOG=$($SSH BENCH_LEASE_OWNER="$OWNER" hw-build start "$NAME" verify -DskipITs)   # Maven's arguments, as for ./mvnw
 ```
 
 Then follow it with the Monitor tool, so the user sees its progress in the chat: command

@@ -6,7 +6,8 @@
 # Builds of one NAME run one after the other, builds of different NAMEs side by side.
 #
 #   hw-build start NAME [maven args...]  e.g. hw-build start my-branch verify -DskipITs;
-#                                        prints the log path
+#                                        prints the log path; BENCH_LEASE_OWNER, if set, labels
+#                                        the build's holding of the lease (bench-lease holder)
 #   hw-build wait LOG [secs]             waits up to secs (default 30); prints the build's last
 #                                        line, "EXIT <status> <seconds>s", once it has ended
 #   hw-build follow LOG                  prints a line per module once it has built, errors
@@ -36,7 +37,9 @@ start() {
   local unit log
   unit="hw-build-$name-$(date +%Y%m%d-%H%M%S)"
   log="$LOGS/$unit.log"
+  # The unit does not inherit this environment: the lease's owner label is passed on.
   systemd-run --user --quiet --collect --unit="$unit" \
+    ${BENCH_LEASE_OWNER:+--setenv=BENCH_LEASE_OWNER="$BENCH_LEASE_OWNER"} \
     /bin/bash -lc "$(printf '%q ' "$0" run "$log" "$@")"
   echo "$log"
 }

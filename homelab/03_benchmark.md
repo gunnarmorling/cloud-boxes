@@ -51,6 +51,12 @@ bench-lease held-by-caller           # does the caller, or one of its ancestors,
 bench-lease holder                   # who holds it; nothing while it is free
 ```
 
+`holder` prints one line per holder: its command, unit, how long it has held the lease, and
+its owner, the label in its environment. `run --owner LABEL` sets that label
+(`BENCH_LEASE_OWNER`), and `hw-build start` passes it on to its build. A Claude session labels
+its runs `claude:<session id>:<task>`, so that a run outliving its session can be traced to
+the session's transcript. A holder without a label shows the address its SSH session came from.
+
 `run` refuses rather than waits while the lease is held, the clock is pinned, the nightly job
 runs or starts within 20 minutes, or, for an exclusive run, a JVM runs. A command still running
 20 minutes before the next night is stopped. A `run` whose caller already holds the lease runs

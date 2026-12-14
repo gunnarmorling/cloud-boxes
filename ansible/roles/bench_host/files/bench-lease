@@ -3,15 +3,16 @@
 # and a build holds shared, for its whole length. Installed as /usr/local/bin/bench-lease by
 # the `bench_host` and `hardwood_builds` Ansible roles (homelab/03_benchmark.md).
 #
-#   bench-lease run [--shared] [--pin] -- <cmd...>
+#   bench-lease run [--shared] [--pin] [--owner LABEL] -- <cmd...>
 #                               take the lease, run <cmd>, release it; --pin (exclusive only)
-#                               pins the clock first and restores it afterwards
+#                               pins the clock first and restores it afterwards; --owner sets
+#                               BENCH_LEASE_OWNER, the label `holder` shows
 #   bench-lease ready [--shared]
 #                               would `run` start now? Prints the reason when not.
 #   bench-lease check [--shared]
 #                               is the lock free for this mode? Prints the holder when not.
 #   bench-lease held-by-caller  does the caller, or one of its ancestors, hold the lease?
-#   bench-lease holder          prints "PID<TAB>what" of the holder, nothing while it is free
+#   bench-lease holder          prints "PID<TAB>what" per holder, nothing while it is free
 #
 # The lease is the file /etc/bench-lease names (on a box without it, ~/nightly/lock), which
 # is the nightly job's lock: nightly.sh of hardwood-benchmarks and quick-vs-nightly.sh of
@@ -25,6 +26,11 @@
 # NIGHT_MARGIN_MIN, or (exclusive only) a JVM runs. A command still running when the next
 # night is due is stopped, so nothing costs a night. A `run` whose caller already holds the
 # lease runs its command inside that holding.
+#
+# `holder` reads who holds the lease from the holding processes themselves: command, unit,
+# age, and the label in their environment, BENCH_LEASE_OWNER (a Claude session passes
+# claude:<session id>:<task>), else the SSH client address. Nothing is written, so nothing
+# goes stale, and each holder of a shared lease is named.
 set -euo pipefail
 
 LEASE="${BENCH_LEASE:-$(cat /etc/bench-lease 2>/dev/null || true)}"
@@ -48,18 +54,44 @@ holder_pids() {
   done | sort -un
 }
 
+# A holder's label: BENCH_LEASE_OWNER from its environment, else the SSH client it came from.
+# Empty when neither is set or the environment is not readable (another user's process).
+owner_of() {   # pid
+  local env owner
+  env="$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null || true)"
+  owner="$(sed -n 's/^BENCH_LEASE_OWNER=//p' <<< "$env" | head -1)"
+  [ -n "$owner" ] || owner="$(sed -n 's/^SSH_CONNECTION=\([^ ]*\) .*/ssh from \1/p' <<< "$env" | head -1)"
+  printf '%s' "$owner" | tr -c '[:print:]' ' ' | cut -c1-100
+}
+
+describe() {   # pid
+  local unit owner
+  unit="$(sed -n 's|^0::.*/||p' "/proc/$1/cgroup" 2>/dev/null || true)"
+  owner="$(owner_of "$1")"
+  printf '%s\t%s (%s), held %s%s\n' "$1" "$(ps -o args= -p "$1" | cut -c1-100)" "${unit:-?}" \
+    "$(ps -o etime= -p "$1" | tr -d ' ')" "${owner:+, owner $owner}"
+}
+
+# One line per holder: each holding process whose parent does not hold the lease too.
 holder() {
   [ -e "$LEASE" ] || return 0
   flock -n "$LEASE" true 2>/dev/null && return 0
-  local pid unit
-  pid="$(holder_pids | head -1)"
-  if [ -z "$pid" ]; then   # a root holder's descriptors are hidden: name profiling-setup if it runs
+  local pids pid ppid
+  pids="$(holder_pids)"
+  if [ -z "$pids" ]; then   # a root holder's descriptors are hidden: name profiling-setup if it runs
     pid="$(pgrep -f '^(/usr/bin/)?bash /usr/local/sbin/profiling-setup ' | head -1 || true)"
     [ -n "$pid" ] || { printf '?\tunknown (not visible to %s)\n' "$(id -un)"; return 0; }
+    describe "$pid"
+    return 0
   fi
-  unit="$(sed -n 's|^0::.*/||p' "/proc/$pid/cgroup" 2>/dev/null || true)"
-  printf '%s\t%s (%s)\n' "$pid" "$(ps -o args= -p "$pid" | cut -c1-100)" "${unit:-?}"
+  for pid in $pids; do
+    ppid="$(awk '{ print $4 }' "/proc/$pid/stat" 2>/dev/null || echo 1)"
+    grep -qx "$ppid" <<< "$pids" || describe "$pid"
+  done
 }
+
+# The holders on one line, for messages.
+holders() { holder | cut -f2 | paste -sd ';' | sed 's/;/; /g'; }
 
 held_by_caller() {
   [ -e "$LEASE" ] || return 1
@@ -76,7 +108,7 @@ held_by_caller() {
 check() {
   [ -e "$LEASE" ] || return 0
   flock -n ${1:+"$1"} "$LEASE" true 2>/dev/null && return 0
-  echo "bench-lease: the lease is held: $(holder | cut -f2)" >&2
+  echo "bench-lease: the lease is held: $(holders)" >&2
   return 1
 }
 
@@ -117,24 +149,29 @@ ready() {
 }
 
 run() {
-  local mode="" pin=false
+  local mode="" pin=false owner="" flags=()
   while [ $# -gt 0 ]; do
     case "$1" in
-      --shared) mode=-s ;;
-      --pin) pin=true ;;
+      --shared) mode=-s; flags+=("$1") ;;
+      --pin) pin=true; flags+=("$1") ;;
+      --owner) [ $# -ge 2 ] || refuse "--owner needs a label"; owner="$2"; shift ;;
       --) shift; break ;;
       *) break ;;
     esac
     shift
   done
-  [ $# -gt 0 ] || refuse "usage: bench-lease run [--shared] [--pin] -- <cmd...>"
+  [ $# -gt 0 ] || refuse "usage: bench-lease run [--shared] [--pin] [--owner LABEL] -- <cmd...>"
   [ -n "$mode" ] && $pin && refuse "--pin needs the lease exclusively"
+  # holder reads the label from this process's own environment, which only an exec sets.
+  if [ -n "$owner" ] && [ "$owner" != "${BENCH_LEASE_OWNER:-}" ]; then
+    BENCH_LEASE_OWNER="$owner" exec "$0" run "${flags[@]}" -- "$@"
+  fi
   held_by_caller && exec "$@"
 
   may_open || refuse "no lease file $LEASE (the bench_host role creates it)"
   mkdir -p "$(dirname "$LEASE")"
   exec 9>> "$LEASE"
-  flock -n $mode 9 || { exec 9>&-; refuse "the lease is held: $(holder | cut -f2)"; }
+  flock -n $mode 9 || { exec 9>&-; refuse "the lease is held: $(holders)"; }
   box_ready
   [ -n "$mode" ] || no_jvm
 
@@ -166,5 +203,5 @@ case "${1:-}" in
   check) shift; check "$([ "${1:-}" = --shared ] && echo -s)" ;;
   held-by-caller) held_by_caller ;;
   holder) holder ;;
-  *) echo "usage: bench-lease run [--shared] [--pin] -- <cmd...> | ready [--shared] | check [--shared] | held-by-caller | holder" >&2; exit 2 ;;
+  *) echo "usage: bench-lease run [--shared] [--pin] [--owner LABEL] -- <cmd...> | ready [--shared] | check [--shared] | held-by-caller | holder" >&2; exit 2 ;;
 esac
