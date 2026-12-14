@@ -12,6 +12,6 @@ cp "$(git rev-parse --git-path index)" "$idx"
 GIT_INDEX_FILE="$idx" git add -A
 tree="$(GIT_INDEX_FILE="$idx" git write-tree)"
 commit="$(git commit-tree "$tree" -p HEAD -m "hw-build snapshot of $(git rev-parse --short HEAD)")"
-git -c core.sshCommand="ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes" \
+git -c core.sshCommand="ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
   push -q -f "$box:projects/hardwood" "$commit:refs/heads/$name"
 echo "$commit"

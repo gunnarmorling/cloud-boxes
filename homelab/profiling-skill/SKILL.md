@@ -1,23 +1,30 @@
 ---
-name: n300-profiling
+name: homelab-profiling
 description: >-
-  Run JVM/Hardwood benchmarks and profiling on the personal N300 bare-metal box
-  (perfasm, perfnorm, async-profiler, JIT codegen inspection), or maintain it
+  Run JVM/Hardwood benchmarks and profiling on a homelab bare-metal box
+  (ryzen-9950x by default, the N300 when named or for AVX2/E-core codegen):
+  perfasm, perfnorm, async-profiler, JIT codegen inspection; or maintain one
   (dnf/kernel updates, JDK upgrades, reboots). Use whenever the user wants to
-  profile, benchmark or update "the n300" / "the profiling box" / "the bare-metal
-  box", mentions perfasm/perfnorm/hsdis/async-profiler on real hardware, or asks
-  to SSH in to run something. Covers access, the on-box layout, pushing local
-  branches to the box's throwaway repo checkouts, and the rules for touching
-  machine-wide state (clock pin, reboots) on a box other sessions share.
+  profile, benchmark or update "the ryzen box", "the n300", "the profiling box"
+  or "the bare-metal box", mentions perfasm/perfnorm/hsdis/async-profiler on real
+  hardware, or asks to SSH in to run something. Covers access, the on-box layout,
+  pushing local branches to the box's throwaway repo checkouts, and the rules for
+  touching machine-wide state (clock pin, reboots) on a box other sessions share.
 ---
 
-# N300 profiling box
+# Homelab profiling boxes
 
-A personal, silent, always-on Intel N300 box: 8 Gracemont E-cores (no SMT), AVX2
-only, single memory channel, PL1 7 W, Fedora, Temurin 25 via SDKMan. Use it for
-JIT codegen, inlining, scalar/AVX2 `perfasm`/`perfnorm` and single-core-pinned
-numbers — **not** for memory-bandwidth scaling or AVX-512 (single channel makes
-almost anything parallel look bandwidth-bound).
+Two bare-metal boxes, both on Fedora with Temurin 25 via SDKMan. Use **`ryzen-9950x`**
+unless the user names the N300 or the question is specifically about AVX2-only or
+E-core codegen:
+
+| Box | CPU | Pin | Use for | Facts |
+| --- | --- | --- | --- | --- |
+| `ryzen-9950x` (default) | Zen 5, 16 cores (SMT off when pinned), AVX-512, two DDR5 channels | 4.30 GHz | everything by default: JIT codegen, `perfasm`/`perfnorm`, AVX-512, multi-core scaling | [`ryzen-9950x/README.md`](../../ryzen-9950x/README.md) |
+| `n300` | 8 Gracemont E-cores, no SMT, AVX2 only, single memory channel, PL1 7 W | 1.50 GHz | AVX2 codegen, small-core behaviour; never bandwidth or scaling questions | [`n300/README.md`](../../n300/README.md) |
+
+Both run the nightly regression job, so each has its own nightly results to compare
+against.
 
 Read the matching file before acting; don't work from memory:
 
@@ -25,13 +32,13 @@ Read the matching file before acting; don't work from memory:
 | --- | --- |
 | run a profiler (`--prof perfnorm/perfasm/async/…`), inspect JIT output, or decide what bounds a benchmark | [`references/profiling.md`](references/profiling.md) |
 | pick a benchmark or its flags | `~/projects/hardwood-benchmarks/README.md` and `./run-<bench>.sh --help` on the box |
-| pin the clock or run `profiling-setup` | [`homelab/03_benchmark.md`](../../homelab/03_benchmark.md) |
-| update packages, reboot, or change the JDK | [`homelab/04_maintain.md`](../../homelab/04_maintain.md) |
-| reinstall or re-provision | [`homelab/01_install.md`](../../homelab/01_install.md), [`homelab/02_provision.md`](../../homelab/02_provision.md) |
+| pin the clock or run `profiling-setup` | [`homelab/03_benchmark.md`](../03_benchmark.md) |
+| update packages, reboot, or change the JDK | [`homelab/04_maintain.md`](../04_maintain.md) |
+| reinstall or re-provision | [`homelab/01_install.md`](../01_install.md), [`homelab/02_provision.md`](../02_provision.md) |
 
 Relative paths resolve inside the `cloud-boxes` repo this skill lives in
-(`n300/claude-skill/`); the N300's facts are in `n300/README.md`, the docs shared by every
-homelab box under `homelab/`.
+(`homelab/profiling-skill/`); each box's facts are in its own directory, the docs shared
+by every homelab box under `homelab/`.
 
 ## Box state: `profiling-setup`
 
@@ -42,26 +49,27 @@ by name — never a copy from a repo checkout.
 
 - `profiling-setup status` — current clock, pin, saved calibration, profiling mode.
 - `bench-lease run --pin -- <cmd>` — run a measurement on the box's saved calibration
-  (1.50 GHz), holding the lease, and restore the clock afterwards. Add
+  (the pin in the table above), holding the lease, and restore the clock afterwards. Add
   `sudo sysctl -w kernel.perf_event_paranoid=1` for perfasm.
 - `sudo profiling-setup guard -- <cmd>` — was the run throttled?
 - `sudo profiling-setup verify [secs]` — does the pin hold under all-core load (default 300 s)?
 - `sudo profiling-setup restore` — revert a pin left behind (refuses while someone holds the lease).
 
 Changing the script means editing it in `cloud-boxes` and deploying with Ansible
-(`homelab/02_provision.md`); the container has no Ansible of its own, so either the user
+([`homelab/02_provision.md`](../02_provision.md)); the container has no Ansible of its own, so either the user
 runs it from the Mac or a session installs `ansible-core` into a scratchpad venv. Don't
 hot-patch `/usr/local/sbin` on the box.
 
 ## Access
 
-- **Key:** `/workspace/_tmp/n300-claude` (use the absolute path — the working dir
-  drifts). `chmod 600` it first. If it isn't there, ask the user; don't guess.
-- **Host:** `build@n300`, by name; never write its address into a committed file. If the
+- **Key:** `/workspace/_tmp/<box>-claude`, e.g. `/workspace/_tmp/ryzen-9950x-claude` (use
+  the absolute path — the working dir drifts). `chmod 600` it first. If it isn't there,
+  ask the user; don't guess.
+- **Host:** `build@<box>`, by name; never write its address into a committed file. If the
   name doesn't resolve, ask the user. Port 22, passwordless sudo.
-- **Host key:** a fresh container has no `known_hosts`, so the first SSH fails with
-  "Host key verification failed". Pass `-o StrictHostKeyChecking=accept-new` once
-  and state the ED25519 fingerprint it accepted.
+- **Host key:** a fresh container has no `known_hosts`. Pass
+  `-o StrictHostKeyChecking=accept-new` on every SSH and git-over-SSH call: it accepts a
+  first key and still refuses a changed one.
 - **No interactive shells.** One command per SSH call. For anything long,
   `nohup … > ~/scratch/<log> 2>&1 < /dev/null &` on the box and poll the log.
 - **Poll on a log marker** (`grep -q DONE`), never `pgrep -f "<pattern>"` over SSH:
@@ -150,8 +158,9 @@ Push straight into the box checkouts (once per box:
 `git -C ~/projects/<repo> config receive.denyCurrentBranch updateInstead`):
 
 ```sh
-git remote add box "build@n300:projects/hardwood"      # or …/hardwood-benchmarks
-GIT_SSH_COMMAND="ssh -i /workspace/_tmp/n300-claude" git push -f box <local-branch>:<box-branch>
+git remote add ryzen "build@ryzen-9950x:projects/hardwood"      # or …/hardwood-benchmarks
+GIT_SSH_COMMAND="ssh -i /workspace/_tmp/ryzen-9950x-claude -o StrictHostKeyChecking=accept-new" \
+  git push -f ryzen <local-branch>:<box-branch>
 ```
 
 Non-fast-forward is normal (the box may sit on a divergent line). `updateInstead`
@@ -164,5 +173,7 @@ work transfers. The benchmark harness resolves `hardwood-core` from the box
 
 - A new SDKMan JDK has no hsdis until it's copied in (`04_maintain.md`); `profiling-setup
   check` reports it.
+- Builds of Hardwood itself go through the `hardwood-homelab-build` skill, which builds in
+  `~/builds/<name>` and leaves `~/projects/hardwood` alone.
 - A reboot resets `perf_event_paranoid` to 2 and clears any pin.
 - Don't run updates or builds during someone's measurement.

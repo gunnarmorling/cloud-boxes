@@ -23,13 +23,14 @@ A box of the `[hardwood_builds]` group in
 key `/workspace/_tmp/<box>-claude` (`chmod 600`; absent → ask the user). Today:
 `ryzen-9950x`. Use the name, never an address: committed files carry no addresses. A name
 that doesn't resolve → ask the user.
-A fresh container has no `known_hosts`: pass `-o StrictHostKeyChecking=accept-new` once.
+A fresh container has no `known_hosts`: `push-tree` accepts a first host key, and `$SSH`
+below does too (`accept-new` still refuses a changed key).
 
 ## A build
 
 ```bash
 BOX=build@ryzen-9950x; KEY=/workspace/_tmp/ryzen-9950x-claude
-SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes $BOX"
+SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new $BOX"
 NAME=$(basename "$(git rev-parse --show-toplevel)")        # one name per checkout or worktree
 <skill dir>/scripts/push-tree "$BOX" "$KEY" "$NAME"         # from the checkout to build
 OWNER="claude:$CLAUDE_CODE_SESSION_ID:$NAME"                # names this session in `bench-lease holder`

@@ -10,8 +10,8 @@ provisioning, maintenance and benchmark sessions, shared with every other box. T
 page holds what is particular to the N300. Its inventory name, SSH alias, key
 (`~/.ssh/n300`) and machine name in hardwood-benchmark-results are `n300`.
 
-[`claude-skill/`](claude-skill/SKILL.md) is a Claude Code skill for working on the
-box (see the repo [README](../README.md#using-the-homelab-boxes)).
+[`homelab/profiling-skill/`](../homelab/profiling-skill/SKILL.md) is a Claude Code skill for
+profiling on this box and the other homelab boxes (see the repo [README](../README.md#using-the-homelab-boxes)).
 
 ## Install notes
 

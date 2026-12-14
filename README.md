@@ -176,10 +176,12 @@ own inventory and playbooks (`ansible/hosts.homelab`, `homelab-bootstrap.yml`,
 `homelab.yml`); the Hetzner and AWS flows above don't apply to them. Each box's own
 facts are in its directory, the N300's in [`n300/`](n300/README.md).
 
-[`n300/claude-skill/`](n300/claude-skill/SKILL.md) is a Claude Code skill for
-working on the N300 (access, shared-box rules, pushing code to it). Symlink the
-directory into the Claude config as `skills/n300-profiling`; it reads the box's
-IP from `ansible/hosts.homelab`.
+[`homelab/profiling-skill/`](homelab/profiling-skill/SKILL.md) is a Claude Code skill for
+profiling on the homelab boxes, `ryzen-9950x` by default (access, shared-box rules,
+pushing code to a box); [`homelab/builds-skill/`](homelab/builds-skill/SKILL.md) builds
+Hardwood on them. Symlink each directory into the Claude config, as
+`skills/homelab-profiling` and `skills/hardwood-homelab-build`; both reach a box by its
+name.
 
 ## Shell access
 

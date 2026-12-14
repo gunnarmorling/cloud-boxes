@@ -27,7 +27,7 @@ announcing it; `profiling-setup status` shows it. Calibrate only on an idle box
 ([04_maintain.md](04_maintain.md) has the idle checks).
 
 Profiler recipes and the bottleneck-classification method are in the Claude skill's
-[`references/profiling.md`](../n300/claude-skill/references/profiling.md); the benchmarks
+[`references/profiling.md`](profiling-skill/references/profiling.md); the benchmarks
 themselves are documented in the
 [hardwood-benchmarks README](https://github.com/hardwood-hq/hardwood-benchmarks#readme).
 
