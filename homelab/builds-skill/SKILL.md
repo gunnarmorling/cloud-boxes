@@ -34,7 +34,7 @@ SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking
 NAME=$(basename "$(git rev-parse --show-toplevel)")        # one name per checkout or worktree
 <skill dir>/scripts/push-tree "$BOX" "$KEY" "$NAME"         # from the checkout to build
 OWNER="claude:$CLAUDE_CODE_SESSION_ID:$NAME"                # names this session in `bench-lease holder`
-LOG=$($SSH BENCH_LEASE_OWNER="$OWNER" hw-build start "$NAME" verify -DskipITs)   # Maven's arguments, as for ./mvnw
+LOG=$($SSH BENCH_LEASE_OWNER="$OWNER" hw-build start "$NAME" verify -DskipITs -DsplitCoreTests)   # Maven's arguments, as for ./mvnw
 ```
 
 Then follow it with the Monitor tool, so the user sees its progress in the chat: command
@@ -48,6 +48,12 @@ with `$SSH hw-build wait "$LOG" 120` until it prints the `EXIT` line.
   different names build side by side.
 - **Which build:** the CLAUDE.md rules apply unchanged: `-DskipITs` while iterating, full
   `verify` before pushing and for changes the integration tests cover.
+- **`-DsplitCoreTests`:** add it to every build of the whole reactor that runs tests, with or
+  without `-DskipITs`. It runs core's tests next to the other modules rather than before them
+  (a full `clean verify` takes 37 s instead of 51 s); their reports are then under
+  `core-tests/target/`. Leave it out with `-pl core` and `-Pzero-threads`, which would
+  silently run no core tests, or no zero-threads run. A branch without the `core-tests`
+  module ignores it.
 - **Failures:** read the log over SSH, narrowed: `$SSH "grep -nE 'ERROR|FAIL|Tests run:.*Fail' $LOG | head -40"`,
   then the surefire report under `~/builds/<name>/<module>/target/surefire-reports/`.
   Build output stays on the box; artifacts the container needs (a CLI jar, JMH results)
