@@ -54,6 +54,33 @@
     path: /usr/local/bin/bench-run
     state: absent
 
+# The nightly run starts by the box's clock and its results carry the clock's time. A hardware
+# clock that holds UTC but is read as local time puts the box off by the zone's offset at boot,
+# and without chronyd nothing corrects it.
+- name: Read the clock's settings
+  command: timedatectl show --property=LocalRTC --value
+  check_mode: false   # read-only
+  register: local_rtc
+  changed_when: false
+
+- name: Have the hardware clock in UTC
+  become: true
+  command: timedatectl set-local-rtc 0
+  when: local_rtc.stdout == 'yes'
+
+- name: Have chronyd
+  become: true
+  dnf:
+    name: chrony
+    state: present
+
+- name: Have the time synchronised
+  become: true
+  systemd:
+    name: chronyd
+    enabled: true
+    state: started
+
 # A box whose CPU ignores its frequency driver's limits gets kernel arguments that select
 # a driver it follows: bench_kernel_args on its line in hosts.homelab (ryzen-9950x:
 # amd_pstate=disable, see ryzen-9950x/README.md). grubby writes them for every installed
