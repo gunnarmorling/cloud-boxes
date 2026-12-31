@@ -15,6 +15,15 @@ The `hardwood_builds` role ([02_provision.md](02_provision.md) §1) gives the bo
 whose socket starts on first use, the clone `~/projects/hardwood` and
 `/usr/local/bin/hw-build`.
 
+[Compilateral](https://github.com/moditect/compilateral), which the skill adds to builds while
+iterating, has no releases and is installed by hand, once per box and again after a change to it. From its
+checkout:
+
+```bash
+tar cz --exclude=.git --exclude=target . | ssh build@<box> 'mkdir ~/scratch/compilateral-install && cd ~/scratch/compilateral-install && tar xz &&
+  bench-lease run --shared -- ./mvnw -B -ntp install && rm -rf ~/scratch/compilateral-install'
+```
+
 ## Building
 
 ```bash

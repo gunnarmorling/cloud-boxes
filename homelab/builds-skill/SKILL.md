@@ -54,6 +54,12 @@ with `$SSH hw-build wait "$LOG" 120` until it prints the `EXIT` line.
   `core-tests/target/`. Leave it out with `-pl core` and `-Pzero-threads`, which would
   silently run no core tests, or no zero-threads run. A branch without the `core-tests`
   module ignores it.
+- **Compilateral:** add `$CP` to `-Dquick` and `-DskipITs` builds. It compiles `core` with several
+  javac instances at once, which saves about 2 s when `core` is recompiled:
+  `CP=-Dmaven.ext.class.path=/home/build/.m2/repository/org/moditect/compilateral/compilateral-extension/0.1-SNAPSHOT/compilateral-extension-0.1-SNAPSHOT.jar`.
+  Leave it out of the full `verify` before a push, which checks the change with plain javac.
+  A compile error or a test failure you can't explain: repeat the build with `clean` and without
+  `$CP` before looking for its cause.
 - **Failures:** read the log over SSH, narrowed: `$SSH "grep -nE 'ERROR|FAIL|Tests run:.*Fail' $LOG | head -40"`,
   then the surefire report under `~/builds/<name>/<module>/target/surefire-reports/`.
   Build output stays on the box; artifacts the container needs (a CLI jar, JMH results)
